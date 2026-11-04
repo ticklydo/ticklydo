@@ -17,7 +17,7 @@ const firebaseConfig = {
 const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApps()[0];
 const auth = getAuth(app);
 
-type NotifType = "deadline" | "member_joined";
+type NotifType = "deadline" | "member_joined" | "registration";
 
 type AppNotification = {
   id: string;
@@ -44,6 +44,7 @@ function timeAgo(ts: number) {
 
 const TYPE_ICON: Record<NotifType, React.ReactElement> = {
   deadline: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>,
+  registration: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>,
   member_joined: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>,
 };
 
@@ -69,18 +70,29 @@ export default function NotificationsPage() {
     if (!uid) return;
     let unsubSnap: (() => void) | null = null;
     (async () => {
-      const { getFirestore, collection, query, where, orderBy, limit, onSnapshot } = await import("firebase/firestore");
+      const { getFirestore, collection, query, where, onSnapshot } = await import("firebase/firestore");
       const db = getFirestore();
+      // bez orderBy: dotaz s where + orderBy vyžaduje zložený index, ktorý chýba (stránka sa potom točila donekonečna).
+      // Zoradenie robíme tu v prehliadači.
       const q = query(
         collection(db, "notifications"),
-        where("userId", "==", uid),
-        orderBy("createdAt", "desc"),
-        limit(100)
+        where("userId", "==", uid)
       );
-      unsubSnap = onSnapshot(q, (snap) => {
-        setNotifications(snap.docs.map(d => ({ id: d.id, ...(d.data() as any) })));
-        setLoading(false);
-      });
+      unsubSnap = onSnapshot(
+        q,
+        (snap) => {
+          const list = snap.docs
+            .map(d => ({ id: d.id, ...(d.data() as any) } as AppNotification))
+            .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+            .slice(0, 100);
+          setNotifications(list);
+          setLoading(false);
+        },
+        (err) => {
+          console.error("Načítanie notifikácií zlyhalo:", err);
+          setLoading(false);
+        }
+      );
     })();
     return () => { if (unsubSnap) unsubSnap(); };
   }, [uid]);
@@ -103,6 +115,7 @@ export default function NotificationsPage() {
 
   const handleClick = (n: AppNotification) => {
     if (!n.read) markAsRead(n.id);
+    if (n.type === "registration") { router.push("/admin"); return; }
     if (n.projectDocId) router.push(`/project/${n.projectDocId}${n.projectName ? `?name=${encodeURIComponent(n.projectName)}` : ""}`);
   };
 
@@ -147,7 +160,7 @@ export default function NotificationsPage() {
                 display: "flex", alignItems: "flex-start", gap: 12, padding: "14px 16px",
                 background: n.read ? surface : appliedA + "0c",
                 border: `1px solid ${n.read ? lineColor : appliedA + "33"}`,
-                borderRadius: 14, cursor: n.projectDocId ? "pointer" : "default",
+                borderRadius: 14, cursor: n.projectDocId || n.type === "registration" ? "pointer" : "default",
                 transition: "background .15s",
               }}
             >
