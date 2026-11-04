@@ -578,29 +578,6 @@ export default function WorkPage() {
         </button>
       </div>
 
-      <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-        <div style={{ background: surface, border: `1px solid ${theme.border}`, borderRadius: 16, padding: isMobile ? "14px 12px" : "18px 20px", boxShadow: shadow }}>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14, flexWrap: "wrap", gap: 6 }}>
-            <div style={{ fontSize: 11, fontWeight: 800, color: theme.muted, textTransform: "uppercase", letterSpacing: "0.7px" }}>Aktivita za posledných 6 mesiacov</div>
-            <div style={{ fontSize: 11, color: theme.muted }}>{Object.values(activityHeatmap).reduce((a, b) => a + b, 0)} akcií</div>
-          </div>
-          <Heatmap data={activityHeatmap} appliedA={appliedA} darkMode={darkMode} theme={theme} />
-        </div>
-        <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "1fr 1fr", gap: 14 }}>
-          <div style={{ background: surface, border: `1px solid ${theme.border}`, borderRadius: 16, padding: isMobile ? "14px 12px" : "18px 20px", boxShadow: shadow }}>
-            <div style={{ fontSize: 11, fontWeight: 800, color: theme.muted, textTransform: "uppercase", letterSpacing: "0.7px", marginBottom: 14 }}>Úlohy podľa týždňa</div>
-            <TrendChart tasks={tasks} appliedA={appliedA} darkMode={darkMode} theme={theme} />
-            <div style={{ display: "flex", gap: 10, marginTop: 10, fontSize: 11 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 5 }}><div style={{ width: 10, height: 10, borderRadius: 2, background: darkMode ? appliedA + "33" : appliedA + "22" }} /><span style={{ color: theme.muted }}>Celkom</span></div>
-              <div style={{ display: "flex", alignItems: "center", gap: 5 }}><div style={{ width: 10, height: 10, borderRadius: 2, background: appliedA }} /><span style={{ color: theme.muted }}>Hotovo</span></div>
-            </div>
-          </div>
-          <div style={{ background: surface, border: `1px solid ${theme.border}`, borderRadius: 16, padding: isMobile ? "14px 12px" : "18px 20px", boxShadow: shadow }}>
-            <div style={{ fontSize: 11, fontWeight: 800, color: theme.muted, textTransform: "uppercase", letterSpacing: "0.7px", marginBottom: 14 }}>Burndown — tento mesiac</div>
-            <BurndownChart tasks={tasks} appliedA={appliedA} darkMode={darkMode} theme={theme} />
-          </div>
-        </div>
-      </div>
 
       {filtered.length === 0 ? (
         <div style={{ background: surface, border: `1px solid ${theme.border}`, borderRadius: 16, padding: "48px 20px", textAlign: "center" }}>
