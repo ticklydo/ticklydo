@@ -1,50 +1,15 @@
 // PDF „Hodnotenie dodávateľa“ — jedna strana A4 na dodávateľa.
 // Písmo Geist (public/fonts, licencia SIL OFL) sa vkladá do PDF kvôli slovenskej diakritike.
 
-// jsPDF sa načíta spolu so stránkou (nie až po kliknutí) — inak po novom nasadení aplikácie
-// mohla otvorená stránka hľadať súbor knižnice, ktorý už na serveri nie je.
-import { jsPDF } from "jspdf";
 import {
   CERTS, DOCS, RATINGS, SCORE_PARTS, SEVERITIES, Supplier,
   complaintCount, fmtMoney, fmtNum, n, scoreSupplier,
 } from "./suppliers";
-
-type JsPDF = jsPDF;
+import { ACCENT, INK, JsPDF, LINE, MUTED, SOFT, dateSk, fileSafe, newPdf } from "./pdfBase";
 
 const RATING_RGB: Record<string, [number, number, number]> = {
   A: [22, 163, 74], B: [217, 119, 6], C: [220, 38, 38],
 };
-const INK: [number, number, number] = [17, 24, 39];
-const MUTED: [number, number, number] = [107, 114, 128];
-const LINE: [number, number, number] = [229, 231, 235];
-const SOFT: [number, number, number] = [246, 247, 249];
-const ACCENT: [number, number, number] = [147, 51, 234];
-
-let fontCache: { regular: string; bold: string } | null = null;
-
-async function toBase64(url: string): Promise<string> {
-  const buf = await (await fetch(url)).arrayBuffer();
-  let bin = "";
-  const bytes = new Uint8Array(buf);
-  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(bin);
-}
-
-async function newDoc(): Promise<JsPDF> {
-  if (!fontCache) {
-    const [regular, bold] = await Promise.all([toBase64("/fonts/Geist-Regular.ttf"), toBase64("/fonts/Geist-Bold.ttf")]);
-    fontCache = { regular, bold };
-  }
-  const pdf = new jsPDF({ unit: "mm", format: "a4" });
-  pdf.addFileToVFS("Geist-Regular.ttf", fontCache.regular);
-  pdf.addFont("Geist-Regular.ttf", "Geist", "normal");
-  pdf.addFileToVFS("Geist-Bold.ttf", fontCache.bold);
-  pdf.addFont("Geist-Bold.ttf", "Geist", "bold");
-  pdf.setFont("Geist", "normal");
-  return pdf;
-}
-
-const dateSk = (d = new Date()) => d.toLocaleDateString("sk-SK", { day: "numeric", month: "long", year: "numeric" });
 
 function detail(s: Supplier, key: (typeof SCORE_PARTS)[number]["key"]): string {
   switch (key) {
@@ -244,20 +209,17 @@ function drawSupplierPage(pdf: JsPDF, s: Supplier, author: string) {
   pdf.text("Vytvorené v Ticklydo", W - M, 297 - 8, { align: "right" });
 }
 
-const fileSafe = (t: string) =>
-  (t || "dodavatel").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-|-$/g, "").toLowerCase();
-
 // PDF jedného dodávateľa
 export async function exportSupplierPdf(s: Supplier, author = "") {
-  const pdf = await newDoc();
+  const pdf = await newPdf();
   drawSupplierPage(pdf, s, author);
-  pdf.save(`hodnotenie-${fileSafe(s.name)}-${new Date().toISOString().slice(0, 10)}.pdf`);
+  pdf.save(`hodnotenie-${fileSafe(s.name, "dodavatel")}-${new Date().toISOString().slice(0, 10)}.pdf`);
 }
 
 // jeden PDF súbor, v ňom každý dodávateľ na vlastnej strane
 export async function exportSuppliersPdf(list: Supplier[], author = "") {
   if (!list.length) return;
-  const pdf = await newDoc();
+  const pdf = await newPdf();
   list.forEach((s, i) => {
     if (i > 0) pdf.addPage();
     drawSupplierPage(pdf, s, author);

@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { useTheme } from "../../context/ThemeContext";
 import { useUserProfile } from "../../utils/useUserProfile";
 import { useCompanyData } from "../../utils/useCompanyData";
+import { exportCarbonPdf } from "../../utils/carbonPdf";
+import { exportCarbonExcel, exportCarbonListExcel } from "../../utils/carbonExcel";
 import CompanyGate from "../CompanyGate";
 import {
   MATERIALS, PROCESSES, GRIDS, TRANSPORTS, CAR_KG_PER_KM,
@@ -37,13 +39,15 @@ export default function CarbonPage() {
 }
 
 function CarbonCalculator() {
-  const { theme, grad, appliedA, darkMode } = useTheme();
+  const { theme, grad, appliedA, darkMode, userName } = useTheme();
   const router = useRouter();
   const profile = useUserProfile();
   const [form, setForm] = useState<CarbonForm>(defaultCarbonForm);
   const [hover, setHover] = useState<string | null>(null);
   const [saveMsg, setSaveMsg] = useState("");
   const [saving, setSaving] = useState(false);
+  const [exporting, setExporting] = useState<string | null>(null);
+  const [exportError, setExportError] = useState("");
 
   const result = useMemo(() => computeCarbon(form), [form]);
   const colors = darkMode ? SERIES.dark : SERIES.light;
@@ -97,6 +101,20 @@ function CarbonCalculator() {
       setSaveMsg("Uloženie zlyhalo: " + (e instanceof Error ? e.message : String(e)));
     }
     setSaving(false);
+  }
+
+  // export do PDF / Excelu; pri chybe načítania časti aplikácie (po novom nasadení) poradí obnoviť stránku
+  async function runExport(key: string, fn: () => Promise<void>) {
+    setExporting(key);
+    setExportError("");
+    try { await fn(); }
+    catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      setExportError(/chunk|dynamically imported module|Importing a module script failed/i.test(msg)
+        ? "Ticklydo sa medzitým aktualizovalo. Obnov stránku (F5) a skús export znova."
+        : "Export zlyhal: " + msg);
+    }
+    setExporting(null);
   }
 
   async function remove(id: string) {
@@ -362,13 +380,30 @@ function CarbonCalculator() {
                   fontFamily: "var(--font-geist-sans)", boxShadow: `0 6px 20px ${appliedA}44`,
                 }}>{saving ? "Ukladám..." : "Uložiť výpočet"}</button>
                 {saveMsg && <div style={{ fontSize: 12.5, marginTop: 8, color: saveMsg.startsWith("Uloženie") ? "#ef4444" : "#22c55e" }}>{saveMsg}</div>}
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginTop: 10 }}>
+                  {([["pdf", "Stiahnuť PDF", () => exportCarbonPdf(form, userName)], ["xlsx", "Stiahnuť Excel", () => exportCarbonExcel(form, userName)]] as const).map(([k, label, fn]) => (
+                    <button key={k} onClick={() => runExport(k, fn)} disabled={exporting !== null}
+                      style={{ background: "transparent", border: `1px solid ${theme.border}`, borderRadius: 12, padding: 11, color: theme.text,
+                        fontWeight: 700, fontSize: 13.5, cursor: exporting ? "default" : "pointer", opacity: exporting && exporting !== k ? 0.5 : 1, fontFamily: "var(--font-geist-sans)" }}>
+                      {exporting === k ? "Vytváram…" : label}
+                    </button>
+                  ))}
+                </div>
+                {exportError && <div style={{ fontSize: 12.5, marginTop: 8, color: "#ef4444" }}>{exportError}</div>}
               </>
             )}
           </div>
 
           {saved.length > 0 && (
             <div style={card}>
-              <div style={{ ...sectionTitle, marginBottom: 12 }}>Uložené výpočty</div>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 12 }}>
+                <div style={{ ...sectionTitle, marginBottom: 0 }}>Uložené výpočty</div>
+                <button onClick={() => runExport("all", () => exportCarbonListExcel(saved.map(x => ({ name: x.name, savedAt: x.savedAt, form: normalizeCarbonForm(x.form) })), userName))}
+                  disabled={exporting !== null} title="Excel: prehľad všetkých uložených výpočtov + hárok pre každý"
+                  style={{ background: "transparent", border: `1px solid ${theme.border}`, borderRadius: 9, padding: "6px 10px", color: theme.text, fontSize: 12, fontWeight: 700, cursor: "pointer", fontFamily: "var(--font-geist-sans)", opacity: exporting && exporting !== "all" ? 0.5 : 1 }}>
+                  {exporting === "all" ? "Vytváram…" : "Excel všetkých"}
+                </button>
+              </div>
               <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                 {saved.map(s => (
                   <div key={s.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 10px", borderRadius: 10, background: theme.card2 }}>
@@ -379,6 +414,11 @@ function CarbonCalculator() {
                       <div style={{ fontSize: 12, color: theme.muted }}>
                         {fmtCO2(s.perPiece)} / ks{s.quantity > 1 ? ` · ${s.quantity.toLocaleString("sk-SK")} ks` : ""} · {new Date(s.savedAt).toLocaleDateString("sk-SK")}
                       </div>
+                    </button>
+                    <button onClick={() => runExport("pdf-" + s.id, () => exportCarbonPdf(normalizeCarbonForm(s.form), userName, s.savedAt))}
+                      disabled={exporting !== null} title="Stiahnuť PDF tohto výpočtu"
+                      style={{ height: 28, padding: "0 9px", borderRadius: 8, border: `1px solid ${appliedA}66`, background: "transparent", color: appliedA, fontSize: 11.5, fontWeight: 800, cursor: "pointer", fontFamily: "var(--font-geist-sans)" }}>
+                      {exporting === "pdf-" + s.id ? "…" : "PDF"}
                     </button>
                     <button onClick={() => remove(s.id)} title="Zmazať" aria-label="Zmazať výpočet"
                       style={{ width: 30, height: 30, borderRadius: 8, border: "none", background: "transparent", color: theme.muted, cursor: "pointer", fontSize: 16 }}>×</button>

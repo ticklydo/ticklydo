@@ -2,7 +2,7 @@
 // Zošit: „Dodávatelia“ (celá tabuľka), „Súhrn“ (prehľad) a jeden hárok pre každého dodávateľa (karta hodnotenia).
 // Všetky hárky sú pripravené na tlač (A4, prispôsobené na šírku strany, opakovaná hlavička, číslo strany).
 // Knižnica sa načíta spolu so stránkou (nie až po kliknutí), aby export fungoval aj po novom nasadení appky.
-import ExcelJS from "exceljs";
+import { C, ExcelJS, INT, MONEY, PCT, box, downloadWorkbook, fill, font, headCell, printSetup, sheetName, thin, title, todaySk } from "./excelBase";
 import {
   CERTS, DOCS, RATINGS, SCORE_PARTS, SEVERITIES, Supplier,
   complaintCount, n, scoreSupplier, weightedComplaints,
@@ -10,72 +10,11 @@ import {
 
 type Rating = keyof typeof RATINGS;
 
-// ── farby (ARGB) ──
-const C = {
-  purple: "FF7C3AED", head: "FF4C1D95", group: "FF6D28D9", white: "FFFFFFFF",
-  ink: "FF111827", muted: "FF6B7280", line: "FFE5E7EB", zebra: "FFF9FAFB", soft: "FFF3F4F6",
-  green: "FF16A34A", greenBg: "FFDCFCE7", gray: "FFD1D5DB",
-};
 const RATING_C: Record<Rating, { bg: string; fg: string; solid: string }> = {
   A: { bg: "FFDCFCE7", fg: "FF15803D", solid: "FF16A34A" },
   B: { bg: "FFFEF3C7", fg: "FFB45309", solid: "FFD97706" },
   C: { bg: "FFFEE2E2", fg: "FFB91C1C", solid: "FFDC2626" },
 };
-
-const fill = (argb: string): ExcelJS.Fill => ({ type: "pattern", pattern: "solid", fgColor: { argb } });
-const thin = (argb = C.line): Partial<ExcelJS.Border> => ({ style: "thin", color: { argb } });
-const box = (argb = C.line): Partial<ExcelJS.Borders> => ({ top: thin(argb), bottom: thin(argb), left: thin(argb), right: thin(argb) });
-const font = (o: Partial<ExcelJS.Font> = {}): Partial<ExcelJS.Font> => ({ name: "Calibri", size: 11, color: { argb: C.ink }, ...o });
-
-const MONEY = '#,##0 "€"';
-const INT = "#,##0";
-const PCT = "0.0%";
-
-const todaySk = () => new Date().toLocaleDateString("sk-SK");
-
-function printSetup(ws: ExcelJS.Worksheet, landscape: boolean, titleRows?: string) {
-  ws.pageSetup = {
-    paperSize: 9, // A4
-    orientation: landscape ? "landscape" : "portrait",
-    fitToPage: true, fitToWidth: 1, fitToHeight: landscape ? 0 : 1,
-    horizontalCentered: true,
-    margins: { left: 0.4, right: 0.4, top: 0.5, bottom: 0.6, header: 0.2, footer: 0.3 },
-    ...(titleRows ? { printTitlesRow: titleRows } : {}),
-  };
-  ws.headerFooter = {
-    oddFooter: "&L&8Hodnotenie dodávateľov · Ticklydo&C&8Strana &P z &N&R&8&D",
-  };
-}
-
-// názov hárku: max. 31 znakov, bez zakázaných znakov, jedinečný
-function sheetName(name: string, used: Set<string>): string {
-  const base = (name.replace(/[\[\]:*?/\\']/g, " ").replace(/\s+/g, " ").trim() || "Dodávateľ").slice(0, 28);
-  let out = base, i = 2;
-  while (used.has(out.toLowerCase())) out = `${base.slice(0, 26)} ${i++}`;
-  used.add(out.toLowerCase());
-  return out;
-}
-
-function title(ws: ExcelJS.Worksheet, text: string, sub: string, lastCol: number) {
-  ws.mergeCells(1, 1, 1, lastCol);
-  const t = ws.getCell(1, 1);
-  t.value = text;
-  t.font = font({ size: 18, bold: true, color: { argb: C.purple } });
-  t.alignment = { vertical: "middle" };
-  ws.getRow(1).height = 30;
-  ws.mergeCells(2, 1, 2, lastCol);
-  const s = ws.getCell(2, 1);
-  s.value = sub;
-  s.font = font({ size: 10, color: { argb: C.muted } });
-}
-
-function headCell(cell: ExcelJS.Cell, text: string, bg = C.head) {
-  cell.value = text;
-  cell.font = font({ bold: true, size: 10, color: { argb: C.white } });
-  cell.fill = fill(bg);
-  cell.alignment = { horizontal: "center", vertical: "middle", wrapText: true };
-  cell.border = box(C.white);
-}
 
 function checkCell(cell: ExcelJS.Cell, on: boolean) {
   cell.value = on ? "✓" : "✗";
@@ -184,7 +123,7 @@ function buildTableSheet(wb: ExcelJS.Workbook, list: Supplier[], sheets: Map<str
 
   ws.views = [{ state: "frozen", xSplit: 1, ySplit: H, topLeftCell: `B${H + 1}`, activeCell: `B${H + 1}` }];
   if (list.length) ws.autoFilter = { from: { row: H, column: 1 }, to: { row: lastRow, column: last } };
-  printSetup(ws, true, `${G}:${H}`);
+  printSetup(ws, true, `${G}:${H}`, "Hodnotenie dodávateľov");
   ws.pageSetup.printArea = `A1:${ws.getColumn(last).letter}${lr}`;
 }
 
@@ -309,7 +248,7 @@ function buildSummarySheet(wb: ExcelJS.Workbook, list: Supplier[], author: strin
     r++;
   });
 
-  printSetup(ws, false);
+  printSetup(ws, false, undefined, "Hodnotenie dodávateľov");
   ws.pageSetup.fitToHeight = 0;
 }
 
@@ -465,7 +404,7 @@ function buildSupplierSheet(wb: ExcelJS.Workbook, s: Supplier, name: string, aut
     kc.font = font({ size: 9, color: { argb: C.muted } });
   });
 
-  printSetup(ws, false);
+  printSetup(ws, false, undefined, "Hodnotenie dodávateľov");
 }
 
 // ═════════════ export ═════════════
@@ -481,13 +420,5 @@ export async function exportSuppliersExcel(list: Supplier[], author = "") {
   buildSummarySheet(wb, list, author);
   list.forEach(s => buildSupplierSheet(wb, s, names.get(s.id)!, author));
 
-  const buf = await wb.xlsx.writeBuffer();
-  const blob = new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = `hodnotenie-dodavatelov-${new Date().toISOString().slice(0, 10)}.xlsx`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  await downloadWorkbook(wb, `hodnotenie-dodavatelov-${new Date().toISOString().slice(0, 10)}.xlsx`);
 }
