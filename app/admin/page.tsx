@@ -8,6 +8,7 @@ import { useTheme } from "../context/ThemeContext";
 import { accountTypeLabel } from "../utils/accountType";
 
 type PendingUser = { uid: string; email: string; createdAt?: number; approvedAt?: number; isAdmin?: boolean; accountType?: string };
+type CompanyUser = { uid: string; email: string; status: "pending" | "approved" | "rejected"; requestedAt?: number; approvedAt?: number; userApproved: boolean };
 type ActivityUser = { uid: string; email: string; createdAt?: number; lastActiveAt?: number; days30: number; approved: boolean; rejected: boolean };
 
 function relTime(ts?: number): string {
@@ -32,6 +33,7 @@ export default function AdminPage() {
   const [rejected, setRejected] = useState<PendingUser[]>([]);
   const [approved, setApproved] = useState<PendingUser[]>([]);
   const [activity, setActivity] = useState<ActivityUser[]>([]);
+  const [companies, setCompanies] = useState<CompanyUser[]>([]);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState("");
 
@@ -92,6 +94,21 @@ export default function AdminPage() {
           },
           (e) => setError("Načítanie zlyhalo: " + e.message)
         ));
+        // firemné účty — čakajúce aj staršie firemné účty bez stavu sa berú ako čakajúce
+        unsubs.push(onSnapshot(
+          query(collection(db, "users"), where("accountType", "==", "company")),
+          (snap) => setCompanies(
+            snap.docs
+              .filter((d: any) => d.data().isAdmin !== true)
+              .map((d: any) => {
+                const x = d.data();
+                const st = x.companyStatus === "approved" || x.companyStatus === "rejected" ? x.companyStatus : "pending";
+                return { uid: d.id, email: x.email || "(bez e-mailu)", status: st, requestedAt: x.companyRequestedAt || x.createdAt, approvedAt: x.companyApprovedAt, userApproved: x.approved !== false && x.rejected !== true } as CompanyUser;
+              })
+              .sort((a: CompanyUser, b: CompanyUser) => (b.requestedAt || 0) - (a.requestedAt || 0))
+          ),
+          (e) => setError("Načítanie zlyhalo: " + e.message)
+        ));
         unsubs.push(onSnapshot(
           query(collection(db, "users"), where("rejected", "==", true)),
           (snap) => setRejected(toList(snap)),
@@ -134,6 +151,12 @@ export default function AdminPage() {
     }
   };
   const reject = (uid: string) => setStatus(uid, { rejected: true });
+  // firemný režim
+  const approveCompany = (uid: string) => setStatus(uid, { companyStatus: "approved", companyApprovedAt: Date.now() });
+  const rejectCompany = (uid: string, ask = false) => {
+    if (ask && !window.confirm("Naozaj chceš tomuto účtu odobrať firemné nástroje?")) return;
+    setStatus(uid, { companyStatus: "rejected" });
+  };
   // odobratie prístupu už schválenému účtu
   const revoke = (uid: string) => {
     if (window.confirm("Naozaj chceš tomuto používateľovi odobrať prístup?")) {
@@ -199,6 +222,46 @@ export default function AdminPage() {
           {btn("Zamietnuť", () => reject(u.uid), false, u.uid)}
         </>))}
       </div>
+
+      {(() => {
+        const pendingC = companies.filter(c => c.status === "pending");
+        const approvedC = companies.filter(c => c.status === "approved");
+        const rejectedC = companies.filter(c => c.status === "rejected");
+        const crow = (c: CompanyUser, sub: string, actions: React.ReactNode) => (
+          <div key={c.uid} style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", padding: "14px 16px", background: theme.card, border: `1px solid ${theme.border}`, borderRadius: 12 }}>
+            <div style={{ flex: 1, minWidth: 200 }}>
+              <div style={{ fontSize: 14, fontWeight: 700, color: theme.text, wordBreak: "break-all" }}>{c.email}</div>
+              <div style={{ fontSize: 12, color: theme.muted, marginTop: 2 }}>{sub}{!c.userApproved ? " · registrácia ešte nie je schválená" : ""}</div>
+            </div>
+            <div style={{ display: "flex", gap: 8 }}>{actions}</div>
+          </div>
+        );
+        return (
+          <>
+            <h2 style={{ fontSize: 14, fontWeight: 800, marginBottom: 4 }}>Firemné účty – žiadosti ({pendingC.length})</h2>
+            <p style={{ fontSize: 12.5, color: theme.muted, marginBottom: 10 }}>Firemné nástroje (uhlíková stopa, hodnotenie dodávateľov) sa sprístupnia až po tvojom schválení.</p>
+            <div style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 14 }}>
+              {pendingC.length === 0 && <div style={{ fontSize: 13.5, color: theme.muted }}>Žiadne čakajúce žiadosti o firemný účet.</div>}
+              {pendingC.map(c => crow(c, `Žiadosť: ${fmt(c.requestedAt)}`, <>
+                {btn("Schváliť firmu", () => approveCompany(c.uid), true, c.uid)}
+                {btn("Zamietnuť", () => rejectCompany(c.uid), false, c.uid)}
+              </>))}
+            </div>
+            {(approvedC.length > 0 || rejectedC.length > 0) && (
+              <details style={{ marginBottom: 28 }}>
+                <summary style={{ fontSize: 13, fontWeight: 700, color: theme.muted, cursor: "pointer", marginBottom: 10 }}>
+                  Schválené firmy ({approvedC.length}){rejectedC.length ? ` · zamietnuté (${rejectedC.length})` : ""}
+                </summary>
+                <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                  {approvedC.map(c => crow(c, `Schválené: ${fmt(c.approvedAt)}`, btn("Odobrať firemné nástroje", () => rejectCompany(c.uid, true), false, c.uid)))}
+                  {rejectedC.map(c => crow(c, "Zamietnuté", btn("Schváliť firmu", () => approveCompany(c.uid), true, c.uid)))}
+                </div>
+              </details>
+            )}
+            {approvedC.length === 0 && rejectedC.length === 0 && <div style={{ marginBottom: 28 }} />}
+          </>
+        );
+      })()}
 
       <h2 style={{ fontSize: 14, fontWeight: 800, marginBottom: 10 }}>Schválené ({approved.length})</h2>
       <div style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 28 }}>

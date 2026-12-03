@@ -91,7 +91,8 @@ export default function RegisterPage() {
           </div>
           {accountType && (
             <p style={{color:t.muted,fontSize:"12px",margin:"8px 0 0",fontFamily:"sans-serif"}}>
-              {ACCOUNT_TYPES.find(x => x.id === accountType)?.desc}. Zmeniť sa dá neskôr v profile.
+              {ACCOUNT_TYPES.find(x => x.id === accountType)?.desc}.{" "}
+              {accountType === "company" ? "Firemné nástroje sprístupní správca po schválení." : "Zmeniť sa dá neskôr v profile."}
             </p>
           )}
         </div>

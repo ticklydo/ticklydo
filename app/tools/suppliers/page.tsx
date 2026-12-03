@@ -2,10 +2,9 @@
 
 import React, { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { doc, setDoc } from "firebase/firestore";
-import { db } from "../../firebase";
 import { useTheme } from "../../context/ThemeContext";
 import { useUserProfile } from "../../utils/useUserProfile";
+import { useCompanyData } from "../../utils/useCompanyData";
 import CompanyGate from "../CompanyGate";
 import {
   CERTS, CertId, DOCS, DocId, RATINGS, SEVERITIES, Supplier,
@@ -34,10 +33,13 @@ function SupplierTable() {
   const { theme, grad, appliedA, userName } = useTheme();
   const router = useRouter();
   const profile = useUserProfile();
-  const remote: Supplier[] = useMemo(
-    () => (Array.isArray(profile.data?.suppliers) ? (profile.data!.suppliers as Partial<Supplier>[]).map(normalizeSupplier) : []),
-    [profile.data],
-  );
+  const company = useCompanyData(profile.uid, profile.data);
+  const remote: Supplier[] = useMemo(() => {
+    // kým sa údaje nepresunú zo staršieho umiestnenia, ber ich odtiaľ
+    const src = Array.isArray(company.data?.suppliers) ? company.data!.suppliers
+      : Array.isArray(profile.data?.suppliers) ? profile.data!.suppliers : [];
+    return (src as Partial<Supplier>[]).map(normalizeSupplier);
+  }, [company.data, profile.data]);
 
   // lokálna kópia, do ktorej sa píše; kým sa nič neupraví, zobrazujú sa údaje z databázy
   const [local, setLocal] = useState<Supplier[] | null>(null);
@@ -58,7 +60,7 @@ function SupplierTable() {
     if (!profile.uid) return;
     setStatus("saving");
     try {
-      await setDoc(doc(db, "users", profile.uid), { suppliers: next }, { merge: true });
+      await company.save({ suppliers: next });
       setStatus("saved");
       setError("");
     } catch (e) {
@@ -208,6 +210,13 @@ function SupplierTable() {
   );
 
   const btnGhost: React.CSSProperties = { background: "transparent", border, borderRadius: 12, padding: "10px 16px", color: theme.text, fontWeight: 700, fontSize: 13.5, cursor: "pointer", fontFamily: "var(--font-geist-sans)" };
+
+  if (company.loading) {
+    return <div style={{ padding: 32, color: theme.muted, fontFamily: "var(--font-geist-sans)" }}>Načítavam...</div>;
+  }
+  if (company.error) {
+    return <div style={{ padding: 32, color: "#ef4444", fontFamily: "var(--font-geist-sans)" }}>{company.error}</div>;
+  }
 
   return (
     <div style={{ padding: "28px 24px 60px", width: "100%", maxWidth: 1600, margin: "0 auto", color: theme.text, fontFamily: "var(--font-geist-sans)", boxSizing: "border-box" }}>

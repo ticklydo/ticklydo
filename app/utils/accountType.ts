@@ -9,6 +9,10 @@ export const ACCOUNT_TYPES: { id: AccountType; label: string; desc: string }[] =
   { id: "company", label: "Firma", desc: "Tímové projekty a firemné nástroje" },
 ];
 
+// Firemný režim musí schváliť správca. Stav zapisuje server (/api/company-request) a správca (/admin).
+export type CompanyStatus = "pending" | "approved" | "rejected";
+export const isCompanyStatus = (v: unknown): v is CompanyStatus => v === "pending" || v === "approved" || v === "rejected";
+
 export const isAccountType = (v: unknown): v is AccountType =>
   v === "personal" || v === "student" || v === "company";
 

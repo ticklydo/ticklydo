@@ -203,11 +203,22 @@ export default function Sidebar() {
         const admin = me.exists() && me.data().isAdmin === true;
         setIsAdmin(admin);
         if (!admin) return;
-        unsubPending = onSnapshot(
+        // odznak = čakajúce registrácie + čakajúce žiadosti o firemný účet
+        let regs = 0, firms = 0;
+        const unsubRegs = onSnapshot(
           query(collection(db, "users"), where("approved", "==", false)),
-          (snap) => setPendingCount(snap.docs.filter(d => d.data().rejected !== true).length),
-          () => setPendingCount(0)
+          (snap) => { regs = snap.docs.filter(d => d.data().rejected !== true).length; setPendingCount(regs + firms); },
+          () => { regs = 0; setPendingCount(firms); }
         );
+        const unsubFirms = onSnapshot(
+          query(collection(db, "users"), where("accountType", "==", "company")),
+          (snap) => {
+            firms = snap.docs.filter(d => { const x = d.data(); return x.isAdmin !== true && x.companyStatus !== "approved" && x.companyStatus !== "rejected"; }).length;
+            setPendingCount(regs + firms);
+          },
+          () => { firms = 0; setPendingCount(regs); }
+        );
+        unsubPending = () => { unsubRegs(); unsubFirms(); };
       } catch {
         setIsAdmin(false);
       }

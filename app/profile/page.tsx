@@ -8,7 +8,8 @@ import { Emoji, EmojiText, AVATAR_EMOJIS } from "../components/Emoji";
 import AvatarContent from "../components/Avatar";
 import { accountAuth, removeAccount, logoutCurrent } from "../utils/accounts";
 import { getFirestore, doc as fsDoc, onSnapshot as fsOnSnapshot, setDoc as fsSetDoc } from "firebase/firestore";
-import { ACCOUNT_TYPES, AccountType, isAccountType } from "../utils/accountType";
+import { ACCOUNT_TYPES, AccountType, CompanyStatus, isAccountType, isCompanyStatus } from "../utils/accountType";
+import { requestCompanyAccess } from "../utils/useUserProfile";
 import AccountTypeIcon from "../components/AccountTypeIcon";
 import { enablePush, disablePush, pushEnabledHere, pushSupported } from "../utils/push";
 
@@ -92,6 +93,7 @@ export default function ProfilePage() {
   const [accountType, setAccountType] = useState<AccountType | null>(null);
   const [typeBusy, setTypeBusy] = useState(false);
   const [typeMsg, setTypeMsg] = useState("");
+  const [companyStatus, setCompanyStatus] = useState<CompanyStatus | null>(null);
 
   useEffect(() => {
     pushSupported().then(setPushOk);
@@ -120,6 +122,7 @@ export default function ProfilePage() {
         setGcalOn(d?.gcalConnected === true);
         setGcalLast(d?.gcalLastSync ?? null);
         setAccountType(isAccountType(d?.accountType) ? d.accountType : null);
+        setCompanyStatus(isCompanyStatus(d?.companyStatus) ? d.companyStatus : null);
       }, () => {});
     });
     return () => { unsub(); if (unsubDoc) unsubDoc(); };
@@ -290,6 +293,8 @@ export default function ProfilePage() {
     setTypeMsg("");
     try {
       await fsSetDoc(fsDoc(getFirestore(app), "users", u.uid), { accountType: t }, { merge: true });
+      // firemný režim musí schváliť správca
+      if (t === "company" && companyStatus !== "approved") await requestCompanyAccess();
       setTypeMsg("Uložené.");
     } catch (e) {
       setTypeMsg("Uloženie zlyhalo: " + (e instanceof Error ? e.message : String(e)));
@@ -593,6 +598,25 @@ export default function ProfilePage() {
         <div style={{ fontSize: 12.5, color: theme.muted, lineHeight: 1.6, marginTop: 10 }}>
           {accountType ? ACCOUNT_TYPES.find(x => x.id === accountType)?.desc + "." : "Zatiaľ nemáš zvolený typ účtu. Vyber, na čo Ticklydo používaš."}
         </div>
+        {accountType === "company" && (
+          <div style={{
+            marginTop: 10, padding: "10px 12px", borderRadius: 10, fontSize: 12.5, lineHeight: 1.6,
+            background: companyStatus === "approved" ? "#16a34a18" : companyStatus === "rejected" ? "#ef444418" : "#f59e0b18",
+            color: companyStatus === "approved" ? "#16a34a" : companyStatus === "rejected" ? "#ef4444" : "#d97706",
+          }}>
+            {companyStatus === "approved"
+              ? "Firemný účet je schválený. Firemné nástroje nájdeš v bočnom paneli."
+              : companyStatus === "rejected"
+                ? "Žiadosť o firemný účet nebola schválená. Ak ide o omyl, napíš na support@ticklydo.com."
+                : "Firemný účet čaká na schválenie správcom. Firemné nástroje sa ti sprístupnia hneď po schválení."}
+            {companyStatus === "rejected" && (
+              <button onClick={async () => { setTypeBusy(true); await requestCompanyAccess(); setTypeBusy(false); }} disabled={typeBusy}
+                style={{ display: "block", marginTop: 8, background: "transparent", border: "1px solid currentColor", borderRadius: 8, padding: "6px 12px", color: "inherit", fontWeight: 700, fontSize: 12.5, cursor: "pointer", fontFamily: "var(--font-geist-sans)" }}>
+                Požiadať znova
+              </button>
+            )}
+          </div>
+        )}
         {typeMsg && <div style={{ fontSize: 12.5, marginTop: 6, color: typeMsg === "Uložené." ? "#22c55e" : "#ef4444" }}>{typeMsg}</div>}
       </div>
 

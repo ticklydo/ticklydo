@@ -11,6 +11,7 @@ import { auth, db } from "../firebase";
 import { onAuthStateChanged, signOut } from "firebase/auth";
 import { doc, onSnapshot, setDoc, updateDoc } from "firebase/firestore";
 import { takeSignupAccountType } from "../utils/accountType";
+import { requestCompanyAccess } from "../utils/useUserProfile";
 
 // Pages where sidebar should NOT appear
 const NO_SIDEBAR_PATHS = ["/", "/login", "/register", "/privacy", "/terms"];
@@ -53,6 +54,8 @@ function ApprovalGate({ children }: { children: ReactNode }) {
                 createdAt: Date.now(),
                 ...(accountType ? { accountType } : {}),
               }, { merge: true });
+              // firemný účet musí schváliť správca — pošli žiadosť
+              if (accountType === "company") requestCompanyAccess();
               // správcovi príde email, upozornenie a push o novej registrácii
               try {
                 const idToken = await user.getIdToken();
@@ -70,7 +73,11 @@ function ApprovalGate({ children }: { children: ReactNode }) {
           const d = snap.data();
           // typ účtu zvolený pri registrácii, ak sa prihlásil existujúci účet (napr. cez Google) — doplň ho, ak chýba
           const pickedType = takeSignupAccountType();
-          if (pickedType && !d.accountType) updateDoc(doc(db, "users", user.uid), { accountType: pickedType }).catch(() => {});
+          if (pickedType && !d.accountType) {
+            updateDoc(doc(db, "users", user.uid), { accountType: pickedType })
+              .then(() => { if (pickedType === "company") requestCompanyAccess(); })
+              .catch(() => {});
+          }
           if (d.rejected === true) setState("rejected");
           else if (d.approved === false) setState("pending");
           else {

@@ -2,10 +2,9 @@
 
 import React, { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { doc, setDoc } from "firebase/firestore";
-import { db } from "../../firebase";
 import { useTheme } from "../../context/ThemeContext";
 import { useUserProfile } from "../../utils/useUserProfile";
+import { useCompanyData } from "../../utils/useCompanyData";
 import CompanyGate from "../CompanyGate";
 import {
   MATERIALS, PROCESSES, GRIDS, TRANSPORTS, CAR_KG_PER_KM,
@@ -48,7 +47,10 @@ function CarbonCalculator() {
 
   const result = useMemo(() => computeCarbon(form), [form]);
   const colors = darkMode ? SERIES.dark : SERIES.light;
-  const saved: SavedCalc[] = Array.isArray(profile.data?.carbonCalcs) ? (profile.data!.carbonCalcs as SavedCalc[]) : [];
+  const company = useCompanyData(profile.uid, profile.data);
+  const savedSrc = Array.isArray(company.data?.carbonCalcs) ? company.data!.carbonCalcs
+    : Array.isArray(profile.data?.carbonCalcs) ? profile.data!.carbonCalcs : [];
+  const saved = savedSrc as SavedCalc[];
   const hasInput = result.inputMassKg > 0;
 
   const set = (patch: Partial<CarbonForm>) => { setForm(f => ({ ...f, ...patch })); setSaveMsg(""); };
@@ -89,7 +91,7 @@ function CarbonCalculator() {
       quantity: result.quantity,
     };
     try {
-      await setDoc(doc(db, "users", profile.uid), { carbonCalcs: [entry, ...saved].slice(0, 50) }, { merge: true });
+      await company.save({ carbonCalcs: [entry, ...saved].slice(0, 50) });
       setSaveMsg("Výpočet je uložený.");
     } catch (e) {
       setSaveMsg("Uloženie zlyhalo: " + (e instanceof Error ? e.message : String(e)));
@@ -100,7 +102,7 @@ function CarbonCalculator() {
   async function remove(id: string) {
     if (!profile.uid || !window.confirm("Zmazať tento uložený výpočet?")) return;
     try {
-      await setDoc(doc(db, "users", profile.uid), { carbonCalcs: saved.filter(s => s.id !== id) }, { merge: true });
+      await company.save({ carbonCalcs: saved.filter(s => s.id !== id) });
     } catch {}
   }
 
