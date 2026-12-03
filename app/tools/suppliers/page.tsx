@@ -165,9 +165,11 @@ function SupplierTable() {
     setPdfBusy(null);
   }
   // Excel (.xlsx) — dodávatelia podľa aktuálneho filtra a poradia, bez prázdnych riadkov
-  function exportExcel() {
-    try { exportSuppliersExcel(rows.map(r => r.s).filter(s => s.name.trim()), userName); }
+  async function exportExcel() {
+    setPdfBusy("excel");
+    try { await exportSuppliersExcel(rows.map(r => r.s).filter(s => s.name.trim()), userName); }
     catch (e) { setError("Export do Excelu zlyhal: " + (e instanceof Error ? e.message : String(e))); }
+    setPdfBusy(null);
   }
 
   // ── štýly ──
@@ -236,7 +238,10 @@ function SupplierTable() {
           </span>
           {named.length > 0 && (
             <>
-              <button onClick={exportExcel} style={btnGhost}>Export do Excelu</button>
+              <button onClick={exportExcel} disabled={pdfBusy !== null} style={{ ...btnGhost, opacity: pdfBusy === "excel" ? 0.6 : 1 }}
+                title="Excel: tabuľka, súhrn a karta pre každého dodávateľa">
+                {pdfBusy === "excel" ? "Vytváram Excel…" : "Export do Excelu"}
+              </button>
               <button onClick={pdfAll} disabled={pdfBusy !== null} style={{ ...btnGhost, opacity: pdfBusy === "all" ? 0.6 : 1 }}
                 title="Jeden PDF súbor, každý dodávateľ na vlastnej strane (podľa aktuálneho filtra)">
                 {pdfBusy === "all" ? "Vytváram PDF…" : "PDF všetkých"}
