@@ -1,6 +1,7 @@
 // Spoločný základ pre Excel exporty (ExcelJS): farby, štýly, nastavenie tlače, stiahnutie súboru.
 // Knižnica sa načíta spolu so stránkou (nie až po kliknutí), aby export fungoval aj po novom nasadení appky.
 import ExcelJS from "exceljs";
+import { Lang, dateShort, tr } from "./toolsI18n";
 
 export { ExcelJS };
 
@@ -20,9 +21,9 @@ export const MONEY = '#,##0 "€"';
 export const INT = "#,##0";
 export const PCT = "0.0%";
 
-export const todaySk = () => new Date().toLocaleDateString("sk-SK");
+export const todaySk = (lang: Lang = "sk") => dateShort(lang);
 
-export function printSetup(ws: ExcelJS.Worksheet, landscape: boolean, titleRows?: string, footerTitle = "Ticklydo") {
+export function printSetup(ws: ExcelJS.Worksheet, landscape: boolean, titleRows?: string, footerTitle = "Ticklydo", lang: Lang = "sk") {
   ws.pageSetup = {
     paperSize: 9, // A4
     orientation: landscape ? "landscape" : "portrait",
@@ -32,13 +33,13 @@ export function printSetup(ws: ExcelJS.Worksheet, landscape: boolean, titleRows?
     ...(titleRows ? { printTitlesRow: titleRows } : {}),
   };
   ws.headerFooter = {
-    oddFooter: `&L&8${footerTitle} · Ticklydo&C&8Strana &P z &N&R&8&D`,
+    oddFooter: `&L&8${footerTitle} · Ticklydo&C&8${tr(lang).common.excelPage}&R&8&D`,
   };
 }
 
 // názov hárku: max. 31 znakov, bez zakázaných znakov, jedinečný
-export function sheetName(name: string, used: Set<string>): string {
-  const base = (name.replace(/[\[\]:*?/\\']/g, " ").replace(/\s+/g, " ").trim() || "Dodávateľ").slice(0, 28);
+export function sheetName(name: string, used: Set<string>, fallback = "Dodávateľ"): string {
+  const base = (name.replace(/[\[\]:*?/\\']/g, " ").replace(/\s+/g, " ").trim() || fallback).slice(0, 28);
   let out = base, i = 2;
   while (used.has(out.toLowerCase())) out = `${base.slice(0, 26)} ${i++}`;
   used.add(out.toLowerCase());

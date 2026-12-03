@@ -1,5 +1,5 @@
 // Hodnotenie dodávateľov — údaje a výpočet bodov.
-// Body (0–100) sa skladajú zo štyroch častí; hodnotenie A–D sa odvodí z bodov.
+// Body (0–100) sa skladajú zo štyroch častí; hodnotenie A–C sa odvodí z bodov.
 // Hranice sú bežné v automotive a dajú sa upraviť na jednom mieste nižšie.
 
 export const CERTS = [
@@ -24,10 +24,10 @@ export type DocId = (typeof DOCS)[number]["id"];
 
 // reklamácie podľa severity: 0 = najmenej závažná, 3 = najzávažnejšia; váha = koľko „bežných“ reklamácií predstavuje
 export const SEVERITIES = [
-  { key: "c0", label: "Severita 0", short: "S0", weight: 0.5 },
-  { key: "c1", label: "Severita 1", short: "S1", weight: 1 },
-  { key: "c2", label: "Severita 2", short: "S2", weight: 2 },
-  { key: "c3", label: "Severita 3", short: "S3", weight: 4 },
+  { key: "c0", label: "Severita 0", en: "Severity 0", short: "S0", weight: 0.5 },
+  { key: "c1", label: "Severita 1", en: "Severity 1", short: "S1", weight: 1 },
+  { key: "c2", label: "Severita 2", en: "Severity 2", short: "S2", weight: 2 },
+  { key: "c3", label: "Severita 3", en: "Severity 3", short: "S3", weight: 4 },
 ] as const;
 
 export type SeverityKey = (typeof SEVERITIES)[number]["key"];
@@ -92,16 +92,16 @@ export type Score = {
 };
 
 export const SCORE_PARTS = [
-  { key: "quality", label: "Kvalita (PPM)", max: 35 },
-  { key: "complaints", label: "Reklamácie", max: 20 },
-  { key: "delivery", label: "Preprava načas", max: 25 },
-  { key: "certs", label: "Certifikácie", max: 20 },
+  { key: "quality", label: "Kvalita (PPM)", en: "Quality (PPM)", max: 35 },
+  { key: "complaints", label: "Reklamácie", en: "Complaints", max: 20 },
+  { key: "delivery", label: "Preprava načas", en: "On-time delivery", max: 25 },
+  { key: "certs", label: "Certifikácie", en: "Certifications", max: 20 },
 ] as const;
 
 export const RATINGS = {
-  A: { label: "Preferovaný", min: 85 },
-  B: { label: "Schválený", min: 70 },
-  C: { label: "Podmienečný", min: 0 },
+  A: { label: "Preferovaný", en: "Preferred", min: 85 },
+  B: { label: "Schválený", en: "Approved", min: 70 },
+  C: { label: "Podmienečný", en: "Conditional", min: 0 },
 } as const;
 
 function qualityPoints(ppm: number | null): number {
@@ -146,11 +146,15 @@ export function scoreSupplier(s: Supplier): Score {
   return { quality, complaints, delivery, certs, total, rating, complete: ppm !== null && onTime !== null };
 }
 
-export const fmtMoney = (v: string) => {
+// texty v zvolenom jazyku (objekt s poľami label / en)
+export const L = (o: { label: string; en: string }, lang: "sk" | "en" = "sk") => (lang === "en" ? o.en : o.label);
+
+const loc = (lang: "sk" | "en") => (lang === "en" ? "en-GB" : "sk-SK");
+export const fmtMoney = (v: string, lang: "sk" | "en" = "sk") => {
   const x = n(v);
-  return x === null ? "—" : x.toLocaleString("sk-SK", { maximumFractionDigits: 0 }) + " €";
+  return x === null ? "—" : x.toLocaleString(loc(lang), { maximumFractionDigits: 0 }) + " €";
 };
-export const fmtNum = (v: string, digits = 0) => {
+export const fmtNum = (v: string, digits = 0, lang: "sk" | "en" = "sk") => {
   const x = n(v);
-  return x === null ? "—" : x.toLocaleString("sk-SK", { maximumFractionDigits: digits });
+  return x === null ? "—" : x.toLocaleString(loc(lang), { maximumFractionDigits: digits });
 };

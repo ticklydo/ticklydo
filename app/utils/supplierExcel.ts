@@ -4,9 +4,10 @@
 // Knižnica sa načíta spolu so stránkou (nie až po kliknutí), aby export fungoval aj po novom nasadení appky.
 import { C, ExcelJS, INT, MONEY, PCT, box, downloadWorkbook, fill, font, headCell, printSetup, sheetName, thin, title, todaySk } from "./excelBase";
 import {
-  CERTS, DOCS, RATINGS, SCORE_PARTS, SEVERITIES, Supplier,
+  CERTS, DOCS, L, RATINGS, SCORE_PARTS, SEVERITIES, Supplier,
   complaintCount, n, scoreSupplier, weightedComplaints,
 } from "./suppliers";
+import { Dict, Lang, tr } from "./toolsI18n";
 
 type Rating = keyof typeof RATINGS;
 
@@ -22,17 +23,12 @@ function checkCell(cell: ExcelJS.Cell, on: boolean) {
   cell.alignment = { horizontal: "center", vertical: "middle" };
 }
 
-function ratingCell(cell: ExcelJS.Cell, r: Rating) {
-  cell.value = `${r} – ${RATINGS[r].label}`;
+function ratingCell(cell: ExcelJS.Cell, r: Rating, lang: Lang) {
+  cell.value = `${r} – ${L(RATINGS[r], lang)}`;
   cell.font = font({ bold: true, color: { argb: RATING_C[r].fg } });
   cell.fill = fill(RATING_C[r].bg);
   cell.alignment = { horizontal: "center", vertical: "middle" };
 }
-
-const LEGEND = [
-  "Kvalita podľa PPM do 35 b. (≤ 50 PPM plný počet) · Reklamácie do 20 b. (vážené podľa severity S0 = 0,5 · S1 = 1 · S2 = 2 · S3 = 4, voči počtu objednávok) · Preprava načas do 25 b. (≥ 98 % plný počet) · Certifikácie do 20 b. (ISO 9001 = 8, ostatné po 4)",
-  "Hodnotenie: A – Preferovaný (85 – 100 b.) · B – Schválený (70 – 84 b.) · C – Podmienečný (0 – 69 b.) · Dokumentácia sa eviduje, do bodov sa nezapočítava.",
-];
 
 // ═════════════ Hárok „Dodávatelia“ ═════════════
 type Col = {
@@ -40,27 +36,29 @@ type Col = {
   kind: "name" | "text" | "money" | "int" | "pct" | "check" | "rating" | "points" | "note";
   get: (s: Supplier) => string | number | boolean | null;
 };
-const COLS: Col[] = [
-  { head: "Meno dodávateľa", width: 32, kind: "name", get: s => s.name },
-  { head: "Obrat", width: 15, kind: "money", get: s => n(s.turnover) },
-  { head: "Skupina", width: 20, kind: "text", get: s => s.group },
-  { head: "Skratka skupiny", width: 10, kind: "text", get: s => s.groupShort },
-  { head: "Hodnotenie", width: 18, kind: "rating", get: s => scoreSupplier(s).rating },
-  { head: "Body", width: 8, kind: "points", get: s => scoreSupplier(s).total },
-  ...CERTS.map<Col>(c => ({ head: c.label, group: "Certifikácia", width: 11, kind: "check", get: s => s.certs.includes(c.id) })),
-  ...SEVERITIES.map<Col>(x => ({ head: x.label, group: "Reklamácie", width: 10, kind: "int", get: s => n(s[x.key]) })),
-  { head: "Preprava načas", width: 12, kind: "pct", get: s => { const v = n(s.onTimePct); return v === null ? null : v / 100; } },
-  { head: "Počet objednávok", width: 12, kind: "int", get: s => n(s.orders) },
-  { head: "PPM hodnota", width: 11, kind: "int", get: s => n(s.ppm) },
-  { head: "Poznámka", width: 34, kind: "note", get: s => s.note },
-  ...DOCS.map<Col>(d => ({ head: d.label, group: "Dokumentácia", width: 12, kind: "check", get: s => s.docs.includes(d.id) })),
+const columns = (lang: Lang, t: Dict["sup"]): Col[] => [
+  { head: t.name, width: 32, kind: "name", get: s => s.name },
+  { head: t.turnover, width: 15, kind: "money", get: s => n(s.turnover) },
+  { head: t.group, width: 20, kind: "text", get: s => s.group },
+  { head: t.groupShort, width: 10, kind: "text", get: s => s.groupShort },
+  { head: t.rating, width: 18, kind: "rating", get: s => scoreSupplier(s).rating },
+  { head: t.points, width: 8, kind: "points", get: s => scoreSupplier(s).total },
+  ...CERTS.map<Col>(c => ({ head: c.label, group: t.certification, width: 11, kind: "check", get: s => s.certs.includes(c.id) })),
+  ...SEVERITIES.map<Col>(x => ({ head: L(x, lang), group: t.complaints, width: 10, kind: "int", get: s => n(s[x.key]) })),
+  { head: t.onTime, width: 12, kind: "pct", get: s => { const v = n(s.onTimePct); return v === null ? null : v / 100; } },
+  { head: t.orders, width: 12, kind: "int", get: s => n(s.orders) },
+  { head: t.ppm, width: 11, kind: "int", get: s => n(s.ppm) },
+  { head: t.note, width: 34, kind: "note", get: s => s.note },
+  ...DOCS.map<Col>(d => ({ head: d.label, group: t.documentation, width: 12, kind: "check", get: s => s.docs.includes(d.id) })),
 ];
 
-function buildTableSheet(wb: ExcelJS.Workbook, list: Supplier[], sheets: Map<string, string>, author: string) {
-  const ws = wb.addWorksheet("Dodávatelia", { properties: { tabColor: { argb: C.purple } } });
+function buildTableSheet(wb: ExcelJS.Workbook, list: Supplier[], sheets: Map<string, string>, author: string, lang: Lang) {
+  const T = tr(lang), t = T.sup;
+  const COLS = columns(lang, t);
+  const ws = wb.addWorksheet(t.sheetList, { properties: { tabColor: { argb: C.purple } } });
   const last = COLS.length;
   ws.columns = COLS.map(c => ({ width: c.width }));
-  title(ws, "Hodnotenie dodávateľov", [`Vytvorené: ${todaySk()}`, author && `Vypracoval: ${author}`, `Počet dodávateľov: ${list.length}`].filter(Boolean).join("   ·   "), last);
+  title(ws, t.title, [T.common.createdOn(todaySk(lang)), author && T.common.preparedByX(author), t.supplierCount(list.length)].filter(Boolean).join("   ·   "), last);
 
   // riadok 4: skupiny, riadok 5: nadpisy
   const G = 4, H = 5;
@@ -91,7 +89,7 @@ function buildTableSheet(wb: ExcelJS.Workbook, list: Supplier[], sheets: Map<str
       switch (c.kind) {
         case "name": {
           const target = sheets.get(s.id);
-          cell.value = target ? { text: s.name, hyperlink: `#'${target}'!A1`, tooltip: "Otvoriť kartu dodávateľa" } : s.name;
+          cell.value = target ? { text: s.name, hyperlink: `#'${target}'!A1`, tooltip: t.openCard } : s.name;
           cell.font = font({ bold: true, color: { argb: C.ink }, underline: false });
           break;
         }
@@ -101,7 +99,7 @@ function buildTableSheet(wb: ExcelJS.Workbook, list: Supplier[], sheets: Map<str
         case "int": if (v !== null) { cell.value = v as number; cell.numFmt = INT; } break;
         case "pct": if (v !== null) { cell.value = v as number; cell.numFmt = PCT; } break;
         case "points": cell.value = v as number; cell.font = font({ bold: true }); cell.alignment = { horizontal: "center", vertical: "middle" }; break;
-        case "rating": ratingCell(cell, v as Rating); break;
+        case "rating": ratingCell(cell, v as Rating, lang); break;
         case "check": checkCell(cell, !!v); break;
       }
     });
@@ -112,26 +110,27 @@ function buildTableSheet(wb: ExcelJS.Workbook, list: Supplier[], sheets: Map<str
   // legenda
   let lr = lastRow + 2;
   ws.mergeCells(lr, 1, lr, last);
-  ws.getCell(lr, 1).value = "Ako sa počítajú body (spolu 100)";
+  ws.getCell(lr, 1).value = t.legendTitle;
   ws.getCell(lr, 1).font = font({ size: 10, bold: true });
-  LEGEND.forEach(t => {
+  t.legend.forEach(line => {
     lr++;
     ws.mergeCells(lr, 1, lr, last);
-    ws.getCell(lr, 1).value = t;
+    ws.getCell(lr, 1).value = line;
     ws.getCell(lr, 1).font = font({ size: 10, color: { argb: C.muted } });
   });
 
   ws.views = [{ state: "frozen", xSplit: 1, ySplit: H, topLeftCell: `B${H + 1}`, activeCell: `B${H + 1}` }];
   if (list.length) ws.autoFilter = { from: { row: H, column: 1 }, to: { row: lastRow, column: last } };
-  printSetup(ws, true, `${G}:${H}`, "Hodnotenie dodávateľov");
+  printSetup(ws, true, `${G}:${H}`, t.title, lang);
   ws.pageSetup.printArea = `A1:${ws.getColumn(last).letter}${lr}`;
 }
 
 // ═════════════ Hárok „Súhrn“ ═════════════
-function buildSummarySheet(wb: ExcelJS.Workbook, list: Supplier[], author: string) {
-  const ws = wb.addWorksheet("Súhrn", { properties: { tabColor: { argb: C.group } } });
+function buildSummarySheet(wb: ExcelJS.Workbook, list: Supplier[], author: string, lang: Lang) {
+  const T = tr(lang), t = T.sup;
+  const ws = wb.addWorksheet(t.sheetSummary, { properties: { tabColor: { argb: C.group } } });
   ws.columns = [{ width: 30 }, { width: 14 }, { width: 14 }, { width: 14 }, { width: 14 }, { width: 46 }];
-  title(ws, "Súhrn hodnotenia dodávateľov", [`Vytvorené: ${todaySk()}`, author && `Vypracoval: ${author}`].filter(Boolean).join("   ·   "), 6);
+  title(ws, t.summaryTitle, [T.common.createdOn(todaySk(lang)), author && T.common.preparedByX(author)].filter(Boolean).join("   ·   "), 6);
 
   const scored = list.map(s => ({ s, sc: scoreSupplier(s) }));
   const N = list.length;
@@ -148,7 +147,7 @@ function buildSummarySheet(wb: ExcelJS.Workbook, list: Supplier[], author: strin
     r += 1;
   };
   const header = (cols: string[]) => {
-    cols.forEach((t, i) => headCell(ws.getCell(r, i + 1), t));
+    cols.forEach((h, i) => headCell(ws.getCell(r, i + 1), h));
     ws.getRow(r).height = 20;
     r += 1;
   };
@@ -166,13 +165,13 @@ function buildSummarySheet(wb: ExcelJS.Workbook, list: Supplier[], author: strin
   };
 
   // kľúčové čísla
-  section("Kľúčové čísla");
+  section(t.keyFigures);
   const avg = N ? scored.reduce((a, x) => a + x.sc.total, 0) / N : 0;
   const kpis: [string, number, string][] = [
-    ["Počet dodávateľov", N, INT],
-    ["Priemer bodov", Math.round(avg * 10) / 10, "0.0"],
-    ["Reklamácie spolu", list.reduce((a, s) => a + complaintCount(s), 0), INT],
-    ["Objednávky spolu", list.reduce((a, s) => a + (n(s.orders) ?? 0), 0), INT],
+    [t.kpiCount, N, INT],
+    [t.kpiAvg, Math.round(avg * 10) / 10, "0.0"],
+    [t.kpiComplaints, list.reduce((a, s) => a + complaintCount(s), 0), INT],
+    [t.kpiOrders, list.reduce((a, s) => a + (n(s.orders) ?? 0), 0), INT],
   ];
   kpis.forEach(([k, v, f], i) => {
     const kc = ws.getCell(r, 1), vc = ws.getCell(r, 2);
@@ -183,29 +182,29 @@ function buildSummarySheet(wb: ExcelJS.Workbook, list: Supplier[], author: strin
   });
 
   // rozdelenie podľa hodnotenia
-  section("Rozdelenie podľa hodnotenia");
-  header(["Hodnotenie", "Počet", "Podiel", "Body od", "Body do", "Dodávatelia"]);
+  section(t.byRating);
+  header(t.byRatingHeads);
   (Object.keys(RATINGS) as Rating[]).forEach(rt => {
     const items = scored.filter(x => x.sc.rating === rt);
     row([null, items.length, N ? items.length / N : 0, RATINGS[rt].min, rt === "A" ? 100 : rt === "B" ? 84 : 69, items.map(x => x.s.name).join(", ")], [undefined, INT, PCT, INT, INT]);
-    ratingCell(ws.getCell(r - 1, 1), rt);
+    ratingCell(ws.getCell(r - 1, 1), rt, lang);
   });
 
   // reklamácie podľa severity
-  section("Reklamácie podľa severity");
-  header(["Severita", "Počet", "Váha", "Vážene", "Dodávateľov", "Najviac reklamácií"]);
+  section(t.bySeverity);
+  header(t.bySeverityHeads);
   SEVERITIES.forEach((x, i) => {
     const per = list.map(s => ({ s, v: n(s[x.key]) ?? 0 })).filter(p => p.v > 0).sort((a, b) => b.v - a.v);
     const total = per.reduce((a, p) => a + p.v, 0);
-    row([x.label, total, x.weight, total * x.weight, per.length, per.slice(0, 5).map(p => `${p.s.name} (${p.v})`).join(", ")], [undefined, INT, "0.0", "0.0", INT], i % 2 === 1);
+    row([L(x, lang), total, x.weight, total * x.weight, per.length, per.slice(0, 5).map(p => `${p.s.name} (${p.v})`).join(", ")], [undefined, INT, "0.0", "0.0", INT], i % 2 === 1);
   });
   const allW = list.reduce((a, s) => a + weightedComplaints(s), 0);
-  row(["Spolu", list.reduce((a, s) => a + complaintCount(s), 0), null, allW, null, ""], [undefined, INT, undefined, "0.0"]);
+  row([T.common.total, list.reduce((a, s) => a + complaintCount(s), 0), null, allW, null, ""], [undefined, INT, undefined, "0.0"]);
   for (let c = 1; c <= 6; c++) { ws.getCell(r - 1, c).font = font({ bold: true }); ws.getCell(r - 1, c).fill = fill(C.soft); }
 
   // certifikácia
-  section("Certifikácia");
-  header(["Certifikát", "Má", "Podiel", "Nemá", "", "Bez certifikátu"]);
+  section(t.certification);
+  header(t.certHeads);
   CERTS.forEach((c, i) => {
     const has = list.filter(s => s.certs.includes(c.id));
     const not = list.filter(s => !s.certs.includes(c.id));
@@ -213,8 +212,8 @@ function buildSummarySheet(wb: ExcelJS.Workbook, list: Supplier[], author: strin
   });
 
   // dokumentácia
-  section("Dokumentácia");
-  header(["Dokument", "Dodané", "Podiel", "Chýba", "", "Chýba u dodávateľov"]);
+  section(t.documentation);
+  header(t.docHeads);
   DOCS.forEach((d, i) => {
     const has = list.filter(s => s.docs.includes(d.id));
     const not = list.filter(s => !s.docs.includes(d.id));
@@ -225,12 +224,12 @@ function buildSummarySheet(wb: ExcelJS.Workbook, list: Supplier[], author: strin
   // podľa skupín
   const groups = new Map<string, typeof scored>();
   scored.forEach(x => {
-    const key = [x.s.groupShort, x.s.group].filter(Boolean).join(" · ") || "Bez skupiny";
+    const key = [x.s.groupShort, x.s.group].filter(Boolean).join(" · ") || t.noGroup;
     groups.set(key, [...(groups.get(key) ?? []), x]);
   });
-  section("Podľa skupín");
-  header(["Skupina", "Dodávateľov", "Priemer bodov", "A / B / C", "Obrat spolu", "Dodávatelia"]);
-  [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0], "sk")).forEach(([g, items], i) => {
+  section(t.byGroup);
+  header(t.byGroupHeads);
+  [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0], lang)).forEach(([g, items], i) => {
     const cnt = (rt: Rating) => items.filter(x => x.sc.rating === rt).length;
     row([g, items.length, items.reduce((a, x) => a + x.sc.total, 0) / items.length, `${cnt("A")} / ${cnt("B")} / ${cnt("C")}`,
       items.reduce((a, x) => a + (n(x.s.turnover) ?? 0), 0), items.map(x => x.s.name).join(", ")], [undefined, INT, "0.0", undefined, MONEY], i % 2 === 1);
@@ -238,22 +237,23 @@ function buildSummarySheet(wb: ExcelJS.Workbook, list: Supplier[], author: strin
 
   // legenda
   r += 1;
-  LEGEND.forEach(t => {
+  t.legend.forEach(line => {
     ws.mergeCells(r, 1, r, 6);
     const c = ws.getCell(r, 1);
-    c.value = t;
+    c.value = line;
     c.font = font({ size: 9, color: { argb: C.muted } });
     c.alignment = { wrapText: true, vertical: "top" };
     ws.getRow(r).height = 28;
     r++;
   });
 
-  printSetup(ws, false, undefined, "Hodnotenie dodávateľov");
+  printSetup(ws, false, undefined, t.title, lang);
   ws.pageSetup.fitToHeight = 0;
 }
 
 // ═════════════ Karta dodávateľa ═════════════
-function buildSupplierSheet(wb: ExcelJS.Workbook, s: Supplier, name: string, author: string) {
+function buildSupplierSheet(wb: ExcelJS.Workbook, s: Supplier, name: string, author: string, lang: Lang) {
+  const T = tr(lang), t = T.sup;
   const ws = wb.addWorksheet(name);
   const sc = scoreSupplier(s);
   const rc = RATING_C[sc.rating];
@@ -262,15 +262,15 @@ function buildSupplierSheet(wb: ExcelJS.Workbook, s: Supplier, name: string, aut
 
   // hlavička
   const back = ws.getCell(1, 1);
-  back.value = { text: "← Späť na zoznam", hyperlink: "#'Dodávatelia'!A1" };
+  back.value = { text: t.backToList, hyperlink: `#'${t.sheetList}'!A1` };
   back.font = font({ size: 9, color: { argb: C.purple }, underline: true });
   ws.mergeCells(2, 1, 2, 3);
   const nm = ws.getCell(2, 1);
-  nm.value = s.name || "Dodávateľ bez mena";
+  nm.value = s.name || t.unnamed;
   nm.font = font({ size: 20, bold: true });
   nm.alignment = { vertical: "middle", wrapText: true };
   ws.getRow(2).height = 34;
-  ws.getCell(3, 1).value = `Hodnotenie dodávateľa · ${todaySk()}`;
+  ws.getCell(3, 1).value = t.cardSub(todaySk(lang));
   ws.getCell(3, 1).font = font({ size: 10, color: { argb: C.muted } });
 
   // box s hodnotením (D2:E4)
@@ -282,7 +282,7 @@ function buildSupplierSheet(wb: ExcelJS.Workbook, s: Supplier, name: string, aut
   big.alignment = { horizontal: "center", vertical: "middle" };
   ws.mergeCells(4, 4, 4, 5);
   const lbl = ws.getCell(4, 4);
-  lbl.value = `${RATINGS[sc.rating].label} · ${sc.total} / 100 b.`;
+  lbl.value = t.cardBadge(L(RATINGS[sc.rating], lang), sc.total);
   lbl.font = font({ size: 10, bold: true, color: { argb: C.white } });
   lbl.fill = fill(rc.solid);
   lbl.alignment = { horizontal: "center", vertical: "middle" };
@@ -308,27 +308,27 @@ function buildSupplierSheet(wb: ExcelJS.Workbook, s: Supplier, name: string, aut
     r++;
   };
 
-  section("Základné údaje");
-  kv("Skupina", [s.groupShort, s.group].filter(Boolean).join(" · "));
-  kv("Obrat", n(s.turnover), MONEY);
-  kv("Počet objednávok", n(s.orders), INT);
-  kv("PPM hodnota", n(s.ppm), INT);
-  kv("Preprava načas", n(s.onTimePct) === null ? null : n(s.onTimePct)! / 100, PCT);
+  section(t.basics);
+  kv(t.group, [s.groupShort, s.group].filter(Boolean).join(" · "));
+  kv(t.turnover, n(s.turnover), MONEY);
+  kv(t.orders, n(s.orders), INT);
+  kv(t.ppm, n(s.ppm), INT);
+  kv(t.onTime, n(s.onTimePct) === null ? null : n(s.onTimePct)! / 100, PCT);
   r++;
 
   // kritériá
-  section("Hodnotené kritériá");
-  ["Kritérium", "Hodnota", "Body", "Max.", "Plnenie"].forEach((t, i) => headCell(ws.getCell(r, i + 1), t));
+  section(t.criteria);
+  t.critHeads.forEach((h, i) => headCell(ws.getCell(r, i + 1), h));
   r++;
   const detail: Record<string, string> = {
-    quality: n(s.ppm) === null ? "nezadané" : `${n(s.ppm)!.toLocaleString("sk-SK")} PPM`,
-    complaints: complaintCount(s) === 0 ? "bez reklamácií" : `${SEVERITIES.map(x => `${x.short}: ${n(s[x.key]) ?? 0}`).join(" · ")}${n(s.orders) ? ` (z ${n(s.orders)} obj.)` : ""}`,
-    delivery: n(s.onTimePct) === null ? "nezadané" : `${n(s.onTimePct)!.toLocaleString("sk-SK")} % načas`,
-    certs: CERTS.filter(c => s.certs.includes(c.id)).map(c => c.label).join(", ") || "žiadna",
+    quality: n(s.ppm) === null ? t.notEntered : `${n(s.ppm)!.toLocaleString(T.locale)} PPM`,
+    complaints: complaintCount(s) === 0 ? t.noComplaints : `${SEVERITIES.map(x => `${x.short}: ${n(s[x.key]) ?? 0}`).join(" · ")}${n(s.orders) ? ` ${t.ofOrdersShort(n(s.orders)!.toLocaleString(T.locale))}` : ""}`,
+    delivery: n(s.onTimePct) === null ? t.notEntered : t.onTimeShort(n(s.onTimePct)!.toLocaleString(T.locale)),
+    certs: CERTS.filter(c => s.certs.includes(c.id)).map(c => c.label).join(", ") || t.noneCert,
   };
   SCORE_PARTS.forEach((p, i) => {
     const v = sc[p.key];
-    const vals: (string | number)[] = [p.label, detail[p.key], v, p.max, v / p.max];
+    const vals: (string | number)[] = [L(p, lang), detail[p.key], v, p.max, v / p.max];
     vals.forEach((val, ci) => {
       const c = ws.getCell(r, ci + 1);
       c.value = val;
@@ -343,7 +343,7 @@ function buildSupplierSheet(wb: ExcelJS.Workbook, s: Supplier, name: string, aut
     ws.getRow(r).height = 22;
     r++;
   });
-  ["Spolu", "", sc.total, 100, sc.total / 100].forEach((val, ci) => {
+  [T.common.total, "", sc.total, 100, sc.total / 100].forEach((val, ci) => {
     const c = ws.getCell(r, ci + 1);
     if (val !== "") c.value = val;
     c.font = font({ bold: true });
@@ -355,31 +355,31 @@ function buildSupplierSheet(wb: ExcelJS.Workbook, s: Supplier, name: string, aut
   r += 2;
 
   // certifikácia a dokumentácia vedľa seba nie je vhodné pre tlač úzkych stĺpcov — pod sebou
-  section("Certifikácia");
+  section(t.certification);
   CERTS.forEach(c => {
     const on = s.certs.includes(c.id);
     ws.getCell(r, 1).value = c.label;
     ws.getCell(r, 1).font = font({ bold: on, color: { argb: on ? C.ink : C.muted } });
     checkCell(ws.getCell(r, 2), on);
     ws.getCell(r, 2).alignment = { horizontal: "left" };
-    ws.getCell(r, 2).value = on ? "✓  certifikovaný" : "✗  bez certifikátu";
+    ws.getCell(r, 2).value = on ? t.certifiedX : t.notCertifiedX;
     ws.getCell(r, 2).font = font({ size: 10, bold: on, color: { argb: on ? C.green : C.muted } });
     r++;
   });
   r++;
-  section("Dokumentácia");
+  section(t.documentation);
   DOCS.forEach(d => {
     const on = s.docs.includes(d.id);
     ws.getCell(r, 1).value = d.label;
     ws.getCell(r, 1).font = font({ bold: on, color: { argb: on ? C.ink : C.muted } });
-    ws.getCell(r, 2).value = on ? "✓  dodané" : "✗  chýba";
+    ws.getCell(r, 2).value = on ? t.providedX : t.missingX;
     ws.getCell(r, 2).font = font({ size: 10, bold: true, color: { argb: on ? C.green : RATING_C.C.fg } });
     r++;
   });
   r++;
 
   if (s.note.trim()) {
-    section("Poznámka");
+    section(t.note);
     ws.mergeCells(r, 1, r + 1, 5);
     const c = ws.getCell(r, 1);
     c.value = s.note.trim();
@@ -391,7 +391,7 @@ function buildSupplierSheet(wb: ExcelJS.Workbook, s: Supplier, name: string, aut
 
   // podpisy
   r += 1;
-  const sig = [["Vypracoval", author], ["Dátum", todaySk()], ["Podpis", ""]];
+  const sig = [[T.common.preparedBy, author], [T.common.date, todaySk(lang)], [T.common.signature, ""]];
   sig.forEach(([k, v], i) => {
     const col = i === 0 ? 1 : i === 1 ? 2 : 4;
     const vc = ws.getCell(r, col);
@@ -404,21 +404,22 @@ function buildSupplierSheet(wb: ExcelJS.Workbook, s: Supplier, name: string, aut
     kc.font = font({ size: 9, color: { argb: C.muted } });
   });
 
-  printSetup(ws, false, undefined, "Hodnotenie dodávateľov");
+  printSetup(ws, false, undefined, t.title, lang);
 }
 
 // ═════════════ export ═════════════
-export async function exportSuppliersExcel(list: Supplier[], author = "") {
+export async function exportSuppliersExcel(list: Supplier[], author = "", lang: Lang = "sk") {
+  const t = tr(lang).sup;
   const wb = new ExcelJS.Workbook();
   wb.creator = author || "Ticklydo";
   wb.created = new Date();
 
-  const used = new Set(["dodávatelia", "súhrn"]);
-  const names = new Map(list.map(s => [s.id, sheetName(s.name, used)]));
+  const used = new Set([t.sheetList.toLowerCase(), t.sheetSummary.toLowerCase()]);
+  const names = new Map(list.map(s => [s.id, sheetName(s.name, used, t.sheetFallback)]));
 
-  buildTableSheet(wb, list, names, author);
-  buildSummarySheet(wb, list, author);
-  list.forEach(s => buildSupplierSheet(wb, s, names.get(s.id)!, author));
+  buildTableSheet(wb, list, names, author, lang);
+  buildSummarySheet(wb, list, author, lang);
+  list.forEach(s => buildSupplierSheet(wb, s, names.get(s.id)!, author, lang));
 
-  await downloadWorkbook(wb, `hodnotenie-dodavatelov-${new Date().toISOString().slice(0, 10)}.xlsx`);
+  await downloadWorkbook(wb, `${t.fileAll}-${new Date().toISOString().slice(0, 10)}.xlsx`);
 }

@@ -5,15 +5,18 @@ import { useRouter } from "next/navigation";
 import { useTheme } from "../context/ThemeContext";
 import { useUserProfile, canUseCompanyTools } from "../utils/useUserProfile";
 import AccountTypeIcon from "../components/AccountTypeIcon";
+import { useToolsLang } from "./LangSwitch";
 
 // Firemné nástroje sú len pre firemné účty (a správcu). Ostatným ukáže, ako si typ účtu zmeniť.
 export default function CompanyGate({ children }: { children: ReactNode }) {
   const profile = useUserProfile();
   const { theme, grad, appliedA } = useTheme();
   const router = useRouter();
+  const { t: T } = useToolsLang();
+  const t = T.gate;
 
   if (profile.loading) {
-    return <div style={{ padding: 32, color: theme.muted, fontFamily: "var(--font-geist-sans)" }}>Načítavam...</div>;
+    return <div style={{ padding: 32, color: theme.muted, fontFamily: "var(--font-geist-sans)" }}>{T.common.loading}</div>;
   }
 
   if (canUseCompanyTools(profile)) return <>{children}</>;
@@ -29,19 +32,15 @@ export default function CompanyGate({ children }: { children: ReactNode }) {
           <AccountTypeIcon type="company" size={40} strokeWidth={1.5} />
         </div>
         <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 8 }}>
-          {pending ? "Čaká sa na schválenie" : rejected ? "Firemný účet nebol schválený" : "Firemné nástroje"}
+          {pending ? t.pendingTitle : rejected ? t.rejectedTitle : t.title}
         </div>
         <div style={{ fontSize: 13.5, color: theme.muted, lineHeight: 1.6, marginBottom: 20 }}>
-          {pending
-            ? "Tvoju žiadosť o firemný účet musí potvrdiť správca. Hneď ako to urobí, nástroje sa ti sprístupnia, stránku nemusíš obnovovať."
-            : rejected
-              ? "Žiadosť o firemný účet sme zatiaľ nepotvrdili. Znova o ňu môžeš požiadať v profile alebo nám napíš na support@ticklydo.com."
-              : "Tieto nástroje sú dostupné pre firemné účty. Ak Ticklydo používaš vo firme, zmeň si typ účtu v profile. Firemný účet potom schváli správca."}
+          {pending ? t.pending : rejected ? t.rejected : t.notCompany}
         </div>
         <button onClick={() => router.push("/profile")} style={{
           background: grad, border: "none", borderRadius: 12, padding: "11px 18px", color: "#fff",
           fontWeight: 800, fontSize: 14, cursor: "pointer", fontFamily: "var(--font-geist-sans)",
-        }}>Prejsť do profilu</button>
+        }}>{t.toProfile}</button>
       </div>
     </div>
   );

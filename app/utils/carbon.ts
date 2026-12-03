@@ -3,62 +3,65 @@
 // EEA/Ember pre elektrinu, DEFRA/GLEC pre dopravu). Používateľ ich môže v kalkulačke prepísať.
 // Nie je to certifikovaný výpočet podľa ISO 14067 / EPD.
 
-export type Option = { id: string; label: string; value: number };
+export type Option = { id: string; label: string; en: string; value: number };
+
+// názov položky v zvolenom jazyku
+export const optLabel = (o: Option, lang: "sk" | "en" = "sk") => (lang === "en" ? o.en : o.label);
 
 // kg CO2e na 1 kg materiálu
 export const MATERIALS: Option[] = [
-  { id: "steel", label: "Oceľ – bežná (s podielom recyklátu)", value: 1.9 },
-  { id: "steel-primary", label: "Oceľ – primárna (vysoká pec)", value: 2.3 },
-  { id: "steel-eaf", label: "Oceľ – recyklovaná (elektrická pec)", value: 0.7 },
-  { id: "stainless", label: "Nerezová oceľ", value: 6.2 },
-  { id: "cast-iron", label: "Liatina", value: 1.6 },
-  { id: "alu-primary", label: "Hliník – primárny (svetový priemer)", value: 16 },
-  { id: "alu-recycled", label: "Hliník – recyklovaný", value: 0.9 },
-  { id: "copper", label: "Meď", value: 3.8 },
-  { id: "brass", label: "Mosadz", value: 2.5 },
-  { id: "titanium", label: "Titán", value: 35 },
-  { id: "pp", label: "Plast PP (polypropylén)", value: 1.7 },
-  { id: "pe", label: "Plast PE-HD", value: 1.8 },
-  { id: "abs", label: "Plast ABS", value: 3.5 },
-  { id: "pa6", label: "Plast PA6 (nylon)", value: 6.7 },
-  { id: "pc", label: "Plast PC (polykarbonát)", value: 6.0 },
-  { id: "pet", label: "Plast PET", value: 2.2 },
-  { id: "pla", label: "Plast PLA (bioplast)", value: 1.3 },
-  { id: "rubber", label: "Guma (EPDM)", value: 3.0 },
+  { id: "steel", label: "Oceľ – bežná (s podielom recyklátu)", en: "Steel – typical (with recycled content)", value: 1.9 },
+  { id: "steel-primary", label: "Oceľ – primárna (vysoká pec)", en: "Steel – primary (blast furnace)", value: 2.3 },
+  { id: "steel-eaf", label: "Oceľ – recyklovaná (elektrická pec)", en: "Steel – recycled (electric arc furnace)", value: 0.7 },
+  { id: "stainless", label: "Nerezová oceľ", en: "Stainless steel", value: 6.2 },
+  { id: "cast-iron", label: "Liatina", en: "Cast iron", value: 1.6 },
+  { id: "alu-primary", label: "Hliník – primárny (svetový priemer)", en: "Aluminium – primary (world average)", value: 16 },
+  { id: "alu-recycled", label: "Hliník – recyklovaný", en: "Aluminium – recycled", value: 0.9 },
+  { id: "copper", label: "Meď", en: "Copper", value: 3.8 },
+  { id: "brass", label: "Mosadz", en: "Brass", value: 2.5 },
+  { id: "titanium", label: "Titán", en: "Titanium", value: 35 },
+  { id: "pp", label: "Plast PP (polypropylén)", en: "Plastic PP (polypropylene)", value: 1.7 },
+  { id: "pe", label: "Plast PE-HD", en: "Plastic HDPE", value: 1.8 },
+  { id: "abs", label: "Plast ABS", en: "Plastic ABS", value: 3.5 },
+  { id: "pa6", label: "Plast PA6 (nylon)", en: "Plastic PA6 (nylon)", value: 6.7 },
+  { id: "pc", label: "Plast PC (polykarbonát)", en: "Plastic PC (polycarbonate)", value: 6.0 },
+  { id: "pet", label: "Plast PET", en: "Plastic PET", value: 2.2 },
+  { id: "pla", label: "Plast PLA (bioplast)", en: "Plastic PLA (bioplastic)", value: 1.3 },
+  { id: "rubber", label: "Guma (EPDM)", en: "Rubber (EPDM)", value: 3.0 },
 ];
 
 // kWh elektriny na 1 kg hotového dielu (waste = typický odpad, už sa nepoužíva vo výpočte — odpad je v nakúpenej hmotnosti)
 export const PROCESSES: (Option & { waste: number })[] = [
-  { id: "cnc", label: "Obrábanie (CNC)", value: 3, waste: 40 },
-  { id: "injection", label: "Vstrekovanie plastov", value: 1.8, waste: 5 },
-  { id: "stamping", label: "Lisovanie plechu", value: 0.5, waste: 25 },
-  { id: "casting", label: "Tlakové odlievanie", value: 3, waste: 10 },
-  { id: "forging", label: "Kovanie", value: 2, waste: 15 },
-  { id: "welding", label: "Zváranie a montáž", value: 0.8, waste: 3 },
-  { id: "fdm", label: "3D tlač z plastu (FDM)", value: 15, waste: 5 },
-  { id: "slm", label: "3D tlač z kovu (SLM / DMLS)", value: 100, waste: 5 },
+  { id: "cnc", label: "Obrábanie (CNC)", en: "Machining (CNC)", value: 3, waste: 40 },
+  { id: "injection", label: "Vstrekovanie plastov", en: "Plastic injection moulding", value: 1.8, waste: 5 },
+  { id: "stamping", label: "Lisovanie plechu", en: "Sheet metal stamping", value: 0.5, waste: 25 },
+  { id: "casting", label: "Tlakové odlievanie", en: "Die casting", value: 3, waste: 10 },
+  { id: "forging", label: "Kovanie", en: "Forging", value: 2, waste: 15 },
+  { id: "welding", label: "Zváranie a montáž", en: "Welding and assembly", value: 0.8, waste: 3 },
+  { id: "fdm", label: "3D tlač z plastu (FDM)", en: "Plastic 3D printing (FDM)", value: 15, waste: 5 },
+  { id: "slm", label: "3D tlač z kovu (SLM / DMLS)", en: "Metal 3D printing (SLM / DMLS)", value: 100, waste: 5 },
 ];
 
 // kg CO2e na 1 kWh elektriny (približne, rok 2023)
 export const GRIDS: Option[] = [
-  { id: "sk", label: "Slovensko", value: 0.11 },
-  { id: "cz", label: "Česko", value: 0.42 },
-  { id: "at", label: "Rakúsko", value: 0.1 },
-  { id: "de", label: "Nemecko", value: 0.38 },
-  { id: "pl", label: "Poľsko", value: 0.66 },
-  { id: "hu", label: "Maďarsko", value: 0.2 },
-  { id: "eu", label: "Priemer EÚ", value: 0.24 },
-  { id: "green", label: "Zelená elektrina (obnoviteľné zdroje)", value: 0.02 },
-  { id: "custom", label: "Vlastný faktor", value: 0 },
+  { id: "sk", label: "Slovensko", en: "Slovakia", value: 0.11 },
+  { id: "cz", label: "Česko", en: "Czechia", value: 0.42 },
+  { id: "at", label: "Rakúsko", en: "Austria", value: 0.1 },
+  { id: "de", label: "Nemecko", en: "Germany", value: 0.38 },
+  { id: "pl", label: "Poľsko", en: "Poland", value: 0.66 },
+  { id: "hu", label: "Maďarsko", en: "Hungary", value: 0.2 },
+  { id: "eu", label: "Priemer EÚ", en: "EU average", value: 0.24 },
+  { id: "green", label: "Zelená elektrina (obnoviteľné zdroje)", en: "Green electricity (renewables)", value: 0.02 },
+  { id: "custom", label: "Vlastný faktor", en: "Custom factor", value: 0 },
 ];
 
 // kg CO2e na 1 tonokilometer (1 tona prevezená 1 km)
 export const TRANSPORTS: Option[] = [
-  { id: "truck", label: "Kamión", value: 0.1 },
-  { id: "van", label: "Dodávka", value: 0.6 },
-  { id: "rail", label: "Vlak", value: 0.03 },
-  { id: "ship", label: "Loď (kontajnerová)", value: 0.016 },
-  { id: "air", label: "Letecky", value: 0.9 },
+  { id: "truck", label: "Kamión", en: "Truck", value: 0.1 },
+  { id: "van", label: "Dodávka", en: "Van", value: 0.6 },
+  { id: "rail", label: "Vlak", en: "Rail", value: 0.03 },
+  { id: "ship", label: "Loď (kontajnerová)", en: "Ship (container)", value: 0.016 },
+  { id: "air", label: "Letecky", en: "Air", value: 0.9 },
 ];
 
 // priemerné osobné auto, kg CO2e na km — na prirovnanie výsledku
@@ -123,9 +126,11 @@ export function computeCarbon(f: CarbonForm): CarbonResult {
 
 // Názvy materiálov a procesov sa píšu voľne. Ak sa napísaný text zhoduje s položkou zo zoznamu
 // (bez ohľadu na veľké písmená), vrátime ju, aby sa dali doplniť predvolené faktory.
+// Platí slovenský aj anglický názov.
 const norm = (s: string) => s.trim().toLocaleLowerCase("sk");
-export const findMaterial = (text: string) => MATERIALS.find(m => norm(m.label) === norm(text));
-export const findProcess = (text: string) => PROCESSES.find(p => norm(p.label) === norm(text));
+const matches = (o: Option, text: string) => norm(o.label) === norm(text) || norm(o.en) === norm(text);
+export const findMaterial = (text: string) => MATERIALS.find(m => matches(m, text));
+export const findProcess = (text: string) => PROCESSES.find(p => matches(p, text));
 
 export const emptyMaterial = (): MaterialRow => ({ name: "", massKg: "", factor: "" });
 export const emptyProcess = (): ProcessRow => ({ name: "", energyPerKg: "" });
@@ -194,9 +199,10 @@ export function normalizeCarbonForm(raw: unknown): CarbonForm {
 }
 
 // pekný zápis kg CO2e: malé hodnoty v gramoch, veľké v tonách
-export function fmtCO2(kg: number): string {
+export function fmtCO2(kg: number, lang: "sk" | "en" = "sk"): string {
+  const loc = lang === "en" ? "en-GB" : "sk-SK";
   if (!Number.isFinite(kg) || kg <= 0) return "0 kg";
-  if (kg < 1) return `${(kg * 1000).toLocaleString("sk-SK", { maximumFractionDigits: kg < 0.01 ? 1 : 0 })} g`;
-  if (kg >= 1000) return `${(kg / 1000).toLocaleString("sk-SK", { maximumFractionDigits: 2 })} t`;
-  return `${kg.toLocaleString("sk-SK", { maximumFractionDigits: kg < 10 ? 2 : 1 })} kg`;
+  if (kg < 1) return `${(kg * 1000).toLocaleString(loc, { maximumFractionDigits: kg < 0.01 ? 1 : 0 })} g`;
+  if (kg >= 1000) return `${(kg / 1000).toLocaleString(loc, { maximumFractionDigits: 2 })} t`;
+  return `${kg.toLocaleString(loc, { maximumFractionDigits: kg < 10 ? 2 : 1 })} kg`;
 }

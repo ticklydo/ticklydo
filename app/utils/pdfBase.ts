@@ -3,6 +3,7 @@
 // jsPDF sa načíta spolu so stránkou (nie až po kliknutí) — inak po novom nasadení aplikácie
 // mohla otvorená stránka hľadať súbor knižnice, ktorý už na serveri nie je.
 import { jsPDF } from "jspdf";
+import { Lang, dateLong, dateShort, tr } from "./toolsI18n";
 
 export type JsPDF = jsPDF;
 export type RGB = [number, number, number];
@@ -37,36 +38,38 @@ export async function newPdf(): Promise<JsPDF> {
   return pdf;
 }
 
-export const dateSk = (d = new Date()) => d.toLocaleDateString("sk-SK", { day: "numeric", month: "long", year: "numeric" });
+export const dateSk = (d = new Date(), lang: Lang = "sk") => dateLong(lang, d);
 
 // názov súboru bez diakritiky a zvláštnych znakov
 export const fileSafe = (t: string, fallback = "export") =>
   (t || fallback).normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-|-$/g, "").toLowerCase() || fallback;
 
 // riadky na podpis dole na strane
-export function signatureRow(pdf: JsPDF, author: string, M = 18) {
+export function signatureRow(pdf: JsPDF, author: string, M = 18, lang: Lang = "sk") {
+  const t = tr(lang).common;
   const W = 210, CW = W - 2 * M;
   const fy = 297 - M - 16;
   pdf.setDrawColor(...LINE); pdf.setLineWidth(0.3);
   const sw = (CW - 12) / 3;
-  ["Vypracoval", "Dátum", "Podpis"].forEach((t, i) => {
+  [t.preparedBy, t.date, t.signature].forEach((label, i) => {
     const x = M + i * (sw + 6);
     pdf.line(x, fy, x + sw, fy);
     pdf.setFont("Geist", "normal"); pdf.setFontSize(8); pdf.setTextColor(...MUTED);
-    pdf.text(t, x, fy + 4);
+    pdf.text(label, x, fy + 4);
     pdf.setTextColor(...INK); pdf.setFontSize(9.5);
     if (i === 0 && author) pdf.text(author, x, fy - 2);
-    if (i === 1) pdf.text(new Date().toLocaleDateString("sk-SK"), x, fy - 2);
+    if (i === 1) pdf.text(dateShort(lang), x, fy - 2);
   });
 }
 
 // päta „Vytvorené v Ticklydo“ + číslo strany na všetkých stranách
-export function footers(pdf: JsPDF, M = 18) {
+export function footers(pdf: JsPDF, M = 18, lang: Lang = "sk") {
+  const t = tr(lang).common;
   const pages = pdf.getNumberOfPages();
   for (let i = 1; i <= pages; i++) {
     pdf.setPage(i);
     pdf.setFont("Geist", "normal"); pdf.setFontSize(7.5); pdf.setTextColor(...MUTED);
-    pdf.text("Vytvorené v Ticklydo", 210 - M, 297 - 8, { align: "right" });
-    if (pages > 1) pdf.text(`Strana ${i} z ${pages}`, M, 297 - 8);
+    pdf.text(t.createdIn, 210 - M, 297 - 8, { align: "right" });
+    if (pages > 1) pdf.text(t.page(i, pages), M, 297 - 8);
   }
 }
