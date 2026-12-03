@@ -25,10 +25,9 @@ export const MATERIALS: Option[] = [
   { id: "pet", label: "Plast PET", value: 2.2 },
   { id: "pla", label: "Plast PLA (bioplast)", value: 1.3 },
   { id: "rubber", label: "Guma (EPDM)", value: 3.0 },
-  { id: "custom", label: "Vlastný materiál", value: 0 },
 ];
 
-// kWh elektriny na 1 kg hotového dielu + typický odpad materiálu (%)
+// kWh elektriny na 1 kg hotového dielu (waste = typický odpad, už sa nepoužíva vo výpočte — odpad je v nakúpenej hmotnosti)
 export const PROCESSES: (Option & { waste: number })[] = [
   { id: "cnc", label: "Obrábanie (CNC)", value: 3, waste: 40 },
   { id: "injection", label: "Vstrekovanie plastov", value: 1.8, waste: 5 },
@@ -38,7 +37,6 @@ export const PROCESSES: (Option & { waste: number })[] = [
   { id: "welding", label: "Zváranie a montáž", value: 0.8, waste: 3 },
   { id: "fdm", label: "3D tlač z plastu (FDM)", value: 15, waste: 5 },
   { id: "slm", label: "3D tlač z kovu (SLM / DMLS)", value: 100, waste: 5 },
-  { id: "custom", label: "Vlastný proces", value: 0, waste: 0 },
 ];
 
 // kg CO2e na 1 kWh elektriny (približne, rok 2023)
@@ -68,33 +66,21 @@ export const CAR_KG_PER_KM = 0.17;
 
 export type TransportLeg = { mode: string; km: string };
 
-// jeden krok výroby komponentu (napr. odlievanie, potom CNC)
-export type ProcessStep = { process: string; energyPerKg: string; wastePct: string };
+// vstupný materiál — nakúpená hmotnosť (vrátane toho, čo skončí ako odpad); názov je voľný text
+export type MaterialRow = { name: string; massKg: string; factor: string };
 
-// komponent dielu — vlastný materiál, hmotnosť a postup výroby
-export type Component = {
-  name: string;
-  material: string;
-  materialFactor: string;
-  massKg: string;
-  steps: ProcessStep[];
-};
+// výrobný proces — voľný text + spotreba elektriny na kg hotového dielu
+export type ProcessRow = { name: string; energyPerKg: string };
 
 export type CarbonForm = {
   name: string;
-  components: Component[];
+  materials: MaterialRow[];
+  finishedMassKg: string; // prázdne = súčet vstupných materiálov
+  processes: ProcessRow[];
   grid: string;
   gridFactor: string;
   legs: TransportLeg[];
   quantity: string;
-};
-
-export type ComponentResult = {
-  material: number;
-  production: number;
-  total: number;
-  massKg: number;
-  inputMassKg: number;
 };
 
 export type CarbonResult = {
@@ -104,9 +90,10 @@ export type CarbonResult = {
   perPiece: number;
   batch: number;
   quantity: number;
-  massKg: number;
   inputMassKg: number;
-  components: ComponentResult[];
+  finishedMassKg: number;
+  materialRows: number[]; // emisie jednotlivých materiálov (v poradí formulára)
+  processRows: number[];  // emisie jednotlivých procesov
 };
 
 // čísla píšu ľudia aj s desatinnou čiarkou („0,35“)
@@ -116,47 +103,39 @@ export function num(v: string | undefined): number {
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
-export function computeComponent(c: Component, gridFactor: number): ComponentResult {
-  const massKg = num(c.massKg);
-  // odpad sa násobí cez kroky: každý krok odoberie svoje percento z materiálu, ktorý doň vošiel
-  const keep = c.steps.reduce((k, s) => k * (1 - Math.min(num(s.wastePct), 95) / 100), 1);
-  const inputMassKg = massKg / keep;
-  const material = inputMassKg * num(c.materialFactor);
-  // spotreba elektriny je na kg hotového komponentu
-  const production = c.steps.reduce((sum, s) => sum + massKg * num(s.energyPerKg), 0) * gridFactor;
-  return { material, production, total: material + production, massKg, inputMassKg };
-}
-
 export function computeCarbon(f: CarbonForm): CarbonResult {
+  const materialRows = f.materials.map(m => num(m.massKg) * num(m.factor));
+  const inputMassKg = f.materials.reduce((s, m) => s + num(m.massKg), 0);
+  const finishedMassKg = num(f.finishedMassKg) || inputMassKg;
   const gridFactor = num(f.gridFactor);
-  const components = f.components.map(c => computeComponent(c, gridFactor));
-  const massKg = components.reduce((s, c) => s + c.massKg, 0);
-  const inputMassKg = components.reduce((s, c) => s + c.inputMassKg, 0);
-  const material = components.reduce((s, c) => s + c.material, 0);
-  const production = components.reduce((s, c) => s + c.production, 0);
-  // doprava hotového dielu (všetky komponenty spolu)
+  const processRows = f.processes.map(p => finishedMassKg * num(p.energyPerKg) * gridFactor);
+  const material = materialRows.reduce((a, b) => a + b, 0);
+  const production = processRows.reduce((a, b) => a + b, 0);
+  // doprava hotového dielu
   const transport = f.legs.reduce((sum, leg) => {
     const factor = TRANSPORTS.find(t => t.id === leg.mode)?.value ?? 0;
-    return sum + (massKg / 1000) * num(leg.km) * factor;
+    return sum + (finishedMassKg / 1000) * num(leg.km) * factor;
   }, 0);
   const perPiece = material + production + transport;
   const quantity = Math.max(1, Math.round(num(f.quantity)) || 1);
-  return { material, production, transport, perPiece, batch: perPiece * quantity, quantity, massKg, inputMassKg, components };
+  return { material, production, transport, perPiece, batch: perPiece * quantity, quantity, inputMassKg, finishedMassKg, materialRows, processRows };
 }
 
-export function defaultStep(processId = PROCESSES[0].id): ProcessStep {
-  const p = PROCESSES.find(x => x.id === processId) ?? PROCESSES[0];
-  return { process: p.id, energyPerKg: p.id === "custom" ? "" : String(p.value), wastePct: String(p.waste) };
-}
+// Názvy materiálov a procesov sa píšu voľne. Ak sa napísaný text zhoduje s položkou zo zoznamu
+// (bez ohľadu na veľké písmená), vrátime ju, aby sa dali doplniť predvolené faktory.
+const norm = (s: string) => s.trim().toLocaleLowerCase("sk");
+export const findMaterial = (text: string) => MATERIALS.find(m => norm(m.label) === norm(text));
+export const findProcess = (text: string) => PROCESSES.find(p => norm(p.label) === norm(text));
 
-export function defaultComponent(): Component {
-  return { name: "", material: MATERIALS[0].id, materialFactor: String(MATERIALS[0].value), massKg: "", steps: [defaultStep()] };
-}
+export const emptyMaterial = (): MaterialRow => ({ name: "", massKg: "", factor: "" });
+export const emptyProcess = (): ProcessRow => ({ name: "", energyPerKg: "" });
 
 export function defaultCarbonForm(): CarbonForm {
   return {
     name: "",
-    components: [defaultComponent()],
+    materials: [emptyMaterial()],
+    finishedMassKg: "",
+    processes: [emptyProcess()],
     grid: GRIDS[0].id,
     gridFactor: String(GRIDS[0].value),
     legs: [{ mode: "truck", km: "" }],
@@ -164,33 +143,54 @@ export function defaultCarbonForm(): CarbonForm {
   };
 }
 
-// Uložené výpočty zo staršej verzie mali jeden materiál a jeden proces priamo vo formulári.
-// Prevedie ich na diel s jedným komponentom.
+// ── prevod uložených výpočtov zo starších verzií ──
+// v1: jeden materiál + jeden proces priamo vo formulári (materiál/proces ako id zo zoznamu)
+// v2: komponenty, každý s materiálom, hotovou hmotnosťou a krokmi (elektrina na kg, odpad v %)
+type OldStep = { process?: string; energyPerKg?: string; wastePct?: string };
+type OldComponent = { material?: string; materialFactor?: string; massKg?: string; steps?: OldStep[] };
+const materialText = (v = "") => MATERIALS.find(m => m.id === v)?.label ?? v;
+const processText = (v = "") => PROCESSES.find(p => p.id === v)?.label ?? v;
+const fmtNum = (n: number) => String(Math.round(n * 1000) / 1000).replace(".", ",");
+
 export function normalizeCarbonForm(raw: unknown): CarbonForm {
   const f = (raw ?? {}) as Record<string, unknown>;
   const base = defaultCarbonForm();
   const str = (v: unknown, d: string) => (typeof v === "string" ? v : d);
-  const components = Array.isArray(f.components) && f.components.length > 0
-    ? (f.components as Component[])
-    : [{
-        name: "",
-        material: str(f.material, base.components[0].material),
-        materialFactor: str(f.materialFactor, base.components[0].materialFactor),
-        massKg: str(f.massKg, ""),
-        steps: [{
-          process: str(f.process, PROCESSES[0].id),
-          energyPerKg: str(f.energyPerKg, String(PROCESSES[0].value)),
-          wastePct: str(f.wastePct, String(PROCESSES[0].waste)),
-        }],
-      }];
-  return {
+  const common = {
     name: str(f.name, ""),
-    components,
     grid: str(f.grid, base.grid),
     gridFactor: str(f.gridFactor, base.gridFactor),
     legs: Array.isArray(f.legs) ? (f.legs as TransportLeg[]) : base.legs,
     quantity: str(f.quantity, "1"),
   };
+
+  if (Array.isArray(f.materials)) {
+    return {
+      ...common,
+      materials: f.materials as MaterialRow[],
+      finishedMassKg: str(f.finishedMassKg, ""),
+      processes: Array.isArray(f.processes) ? (f.processes as ProcessRow[]) : [],
+    };
+  }
+
+  const comps: OldComponent[] = Array.isArray(f.components)
+    ? (f.components as OldComponent[])
+    : [{
+        material: str(f.material, ""), materialFactor: str(f.materialFactor, ""), massKg: str(f.massKg, ""),
+        steps: [{ process: str(f.process, ""), energyPerKg: str(f.energyPerKg, ""), wastePct: str(f.wastePct, "") }],
+      }];
+  const finished = comps.reduce((s, c) => s + num(c.massKg), 0);
+  const materials: MaterialRow[] = comps.map(c => {
+    const keep = (c.steps ?? []).reduce((k, st) => k * (1 - Math.min(num(st.wastePct), 95) / 100), 1);
+    const input = num(c.massKg) / keep;
+    return { name: materialText(c.material), massKg: input > 0 ? fmtNum(input) : "", factor: c.materialFactor ?? "" };
+  });
+  // spotrebu prepočítaj tak, aby sedela na hmotnosť celého dielu
+  const processes: ProcessRow[] = comps.flatMap(c => (c.steps ?? []).map(st => ({
+    name: processText(st.process),
+    energyPerKg: finished > 0 ? fmtNum((num(c.massKg) * num(st.energyPerKg)) / finished) : (st.energyPerKg ?? ""),
+  })));
+  return { ...common, materials, finishedMassKg: finished > 0 ? fmtNum(finished) : "", processes };
 }
 
 // pekný zápis kg CO2e: malé hodnoty v gramoch, veľké v tonách
