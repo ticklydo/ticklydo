@@ -1,11 +1,18 @@
 // PDF „Hodnotenie dodávateľa“ — jedna strana A4 na dodávateľa.
 // Písmo Geist (public/fonts, licencia SIL OFL) sa vkladá do PDF kvôli slovenskej diakritike.
 
-import type { jsPDF as JsPDF } from "jspdf";
-import { CERTS, RATINGS, SCORE_PARTS, Supplier, fmtMoney, fmtNum, n, scoreSupplier } from "./suppliers";
+// jsPDF sa načíta spolu so stránkou (nie až po kliknutí) — inak po novom nasadení aplikácie
+// mohla otvorená stránka hľadať súbor knižnice, ktorý už na serveri nie je.
+import { jsPDF } from "jspdf";
+import {
+  CERTS, DOCS, RATINGS, SCORE_PARTS, SEVERITIES, Supplier,
+  complaintCount, fmtMoney, fmtNum, n, scoreSupplier,
+} from "./suppliers";
+
+type JsPDF = jsPDF;
 
 const RATING_RGB: Record<string, [number, number, number]> = {
-  A: [22, 163, 74], B: [37, 99, 235], C: [217, 119, 6], D: [220, 38, 38],
+  A: [22, 163, 74], B: [217, 119, 6], C: [220, 38, 38],
 };
 const INK: [number, number, number] = [17, 24, 39];
 const MUTED: [number, number, number] = [107, 114, 128];
@@ -24,7 +31,6 @@ async function toBase64(url: string): Promise<string> {
 }
 
 async function newDoc(): Promise<JsPDF> {
-  const { jsPDF } = await import("jspdf");
   if (!fontCache) {
     const [regular, bold] = await Promise.all([toBase64("/fonts/Geist-Regular.ttf"), toBase64("/fonts/Geist-Bold.ttf")]);
     fontCache = { regular, bold };
@@ -44,8 +50,10 @@ function detail(s: Supplier, key: (typeof SCORE_PARTS)[number]["key"]): string {
   switch (key) {
     case "quality": return n(s.ppm) === null ? "nezadané" : `${fmtNum(s.ppm)} PPM`;
     case "complaints": {
-      const c = n(s.complaints) ?? 0, o = n(s.orders);
-      return o ? `${fmtNum(s.complaints || "0")} z ${fmtNum(s.orders)} objednávok (${((c / o) * 100).toLocaleString("sk-SK", { maximumFractionDigits: 1 })} %)` : `${fmtNum(s.complaints || "0")} reklamácií`;
+      const total = complaintCount(s);
+      if (total === 0) return "bez reklamácií";
+      const bySev = SEVERITIES.map(x => `${x.short}: ${n(s[x.key]) ?? 0}`).join(" · ");
+      return n(s.orders) ? `${bySev} (${total} z ${fmtNum(s.orders)} obj.)` : bySev;
     }
     case "delivery": return n(s.onTimePct) === null ? "nezadané" : `${fmtNum(s.onTimePct, 1)} % dodávok načas`;
     case "certs": {
@@ -163,7 +171,32 @@ function drawSupplierPage(pdf: JsPDF, s: Supplier, author: string) {
     pdf.setFont("Geist", "normal"); pdf.setFontSize(7.5);
     pdf.text(on ? "certifikovaný" : "bez certifikátu", x + 11, y + 10.3);
   });
-  y += 24;
+  y += 22;
+
+  // dokumentácia
+  pdf.setFont("Geist", "bold"); pdf.setFontSize(12); pdf.setTextColor(...INK);
+  pdf.text("Dokumentácia", M, y);
+  y += 6;
+  const dw = (CW - 4 * 3) / DOCS.length;
+  DOCS.forEach((d, i) => {
+    const on = s.docs.includes(d.id);
+    const x = M + i * (dw + 3);
+    pdf.setDrawColor(...(on ? RATING_RGB.A : LINE)); pdf.setLineWidth(0.4);
+    pdf.setFillColor(...(on ? ([236, 253, 243] as [number, number, number]) : SOFT));
+    pdf.roundedRect(x, y, dw, 14, 2, 2, "FD");
+    const cx = x + 5, cy = y + 7;
+    pdf.setLineWidth(0.7);
+    if (on) { pdf.setDrawColor(...RATING_RGB.A); pdf.line(cx - 1.8, cy, cx - 0.4, cy + 1.5); pdf.line(cx - 0.4, cy + 1.5, cx + 2, cy - 1.6); }
+    else { pdf.setDrawColor(...MUTED); pdf.line(cx - 1.4, cy - 1.4, cx + 1.4, cy + 1.4); pdf.line(cx + 1.4, cy - 1.4, cx - 1.4, cy + 1.4); }
+    // názov (aj na dva riadky) + stav
+    pdf.setFont("Geist", "bold"); pdf.setFontSize(8.3); pdf.setTextColor(...(on ? INK : MUTED));
+    const lbl: string[] = pdf.splitTextToSize(d.label, dw - 11).slice(0, 2);
+    const ly = lbl.length > 1 ? y + 4.6 : y + 6.2;
+    pdf.text(lbl, x + 9, ly, { lineHeightFactor: 1.1 });
+    pdf.setFont("Geist", "normal"); pdf.setFontSize(7);
+    pdf.text(on ? "dodané" : "chýba", x + 9, lbl.length > 1 ? y + 11.8 : y + 10.2);
+  });
+  y += 22;
 
   // poznámka
   if (s.note.trim()) {
@@ -188,7 +221,7 @@ function drawSupplierPage(pdf: JsPDF, s: Supplier, author: string) {
     pdf.text(r, x + 3.5, y + 5, { align: "center" });
     pdf.setTextColor(...(r === sc.rating ? INK : MUTED)); pdf.setFontSize(8.5);
     pdf.setFont("Geist", r === sc.rating ? "bold" : "normal");
-    const range = r === "A" ? "85 – 100" : r === "B" ? "70 – 84" : r === "C" ? "50 – 69" : "0 – 49";
+    const range = r === "A" ? "85 – 100" : r === "B" ? "70 – 84" : "0 – 69";
     pdf.text(`${RATINGS[r].label}`, x + 9, y + 3.2);
     pdf.setFont("Geist", "normal"); pdf.setTextColor(...MUTED);
     pdf.text(`${range} b.`, x + 9, y + 6.8);

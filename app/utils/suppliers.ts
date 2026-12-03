@@ -11,6 +11,27 @@ export const CERTS = [
 
 export type CertId = (typeof CERTS)[number]["id"];
 
+// dokumentácia od dodávateľa — evidencia, do bodov sa nezapočítava
+export const DOCS = [
+  { id: "reach", label: "REACH" },
+  { id: "rohs", label: "RoHS" },
+  { id: "conflictMinerals", label: "Conflict Minerals" },
+  { id: "scip", label: "SCIP" },
+  { id: "qualityAgreement", label: "Quality Agreement" },
+] as const;
+
+export type DocId = (typeof DOCS)[number]["id"];
+
+// reklamácie podľa severity: 0 = najmenej závažná, 3 = najzávažnejšia; váha = koľko „bežných“ reklamácií predstavuje
+export const SEVERITIES = [
+  { key: "c0", label: "Severita 0", short: "S0", weight: 0.5 },
+  { key: "c1", label: "Severita 1", short: "S1", weight: 1 },
+  { key: "c2", label: "Severita 2", short: "S2", weight: 2 },
+  { key: "c3", label: "Severita 3", short: "S3", weight: 4 },
+] as const;
+
+export type SeverityKey = (typeof SEVERITIES)[number]["key"];
+
 export type Supplier = {
   id: string;
   name: string;
@@ -18,7 +39,12 @@ export type Supplier = {
   group: string;        // skupina
   groupShort: string;   // skratka skupiny
   certs: CertId[];
-  complaints: string;   // počet reklamácií
+  c0: string;           // počet reklamácií so severitou 0
+  c1: string;
+  c2: string;
+  c3: string;
+  docs: DocId[];
+  complaints?: string;  // staršia verzia: reklamácie bez severity
   onTimePct: string;    // preprava — % dodávok načas
   orders: string;       // počet objednávok
   ppm: string;          // PPM (chybné kusy na milión)
@@ -28,8 +54,25 @@ export type Supplier = {
 
 export const emptySupplier = (): Supplier => ({
   id: "", name: "", turnover: "", group: "", groupShort: "", certs: [],
-  complaints: "", onTimePct: "", orders: "", ppm: "", note: "", updatedAt: 0,
+  c0: "", c1: "", c2: "", c3: "", docs: [],
+  onTimePct: "", orders: "", ppm: "", note: "", updatedAt: 0,
 });
+
+// doplní chýbajúce polia u dodávateľov uložených staršou verziou
+// (staré reklamácie bez severity sa presunú do severity 1)
+export function normalizeSupplier(raw: Partial<Supplier>): Supplier {
+  const s = { ...emptySupplier(), ...raw } as Supplier;
+  if (raw.c0 === undefined && raw.c1 === undefined && raw.c2 === undefined && raw.c3 === undefined && raw.complaints) {
+    s.c1 = raw.complaints;
+  }
+  delete s.complaints;
+  s.certs = Array.isArray(raw.certs) ? raw.certs : [];
+  s.docs = Array.isArray(raw.docs) ? raw.docs : [];
+  return s;
+}
+
+export const complaintCount = (s: Supplier) => SEVERITIES.reduce((a, x) => a + (n(s[x.key]) ?? 0), 0);
+export const weightedComplaints = (s: Supplier) => SEVERITIES.reduce((a, x) => a + (n(s[x.key]) ?? 0) * x.weight, 0);
 
 // čísla píšu ľudia aj s desatinnou čiarkou a medzerami („1 250 000“)
 export function n(v: string | undefined): number | null {
@@ -40,11 +83,11 @@ export function n(v: string | undefined): number | null {
 
 export type Score = {
   quality: number;    // max 35 — PPM
-  complaints: number; // max 20 — reklamácie voči počtu objednávok
+  complaints: number; // max 20 — vážené reklamácie voči počtu objednávok
   delivery: number;   // max 25 — preprava načas
   certs: number;      // max 20 — certifikácie
   total: number;      // max 100
-  rating: "A" | "B" | "C" | "D";
+  rating: "A" | "B" | "C";
   complete: boolean;  // vyplnené všetky údaje potrebné na výpočet
 };
 
@@ -58,8 +101,7 @@ export const SCORE_PARTS = [
 export const RATINGS = {
   A: { label: "Preferovaný", min: 85 },
   B: { label: "Schválený", min: 70 },
-  C: { label: "Podmienečný", min: 50 },
-  D: { label: "Nevyhovujúci", min: 0 },
+  C: { label: "Podmienečný", min: 0 },
 } as const;
 
 function qualityPoints(ppm: number | null): number {
@@ -72,11 +114,11 @@ function qualityPoints(ppm: number | null): number {
   return 0;
 }
 
-function complaintPoints(complaints: number | null, orders: number | null): number {
-  const c = complaints ?? 0;
-  if (c === 0) return 20;
+// reklamácie sa vážia podľa severity (S0 = 0,5 · S1 = 1 · S2 = 2 · S3 = 4) a porovnajú s počtom objednávok
+function complaintPoints(weighted: number, orders: number | null): number {
+  if (weighted === 0) return 20;
   if (!orders) return 0;
-  const rate = c / orders;
+  const rate = weighted / orders;
   if (rate <= 0.01) return 16;
   if (rate <= 0.02) return 12;
   if (rate <= 0.05) return 6;
@@ -96,11 +138,11 @@ export function scoreSupplier(s: Supplier): Score {
   const ppm = n(s.ppm);
   const onTime = n(s.onTimePct);
   const quality = qualityPoints(ppm);
-  const complaints = complaintPoints(n(s.complaints), n(s.orders));
+  const complaints = complaintPoints(weightedComplaints(s), n(s.orders));
   const delivery = deliveryPoints(onTime);
   const certs = CERTS.filter(c => s.certs.includes(c.id)).reduce((a, c) => a + c.points, 0);
   const total = quality + complaints + delivery + certs;
-  const rating = total >= RATINGS.A.min ? "A" : total >= RATINGS.B.min ? "B" : total >= RATINGS.C.min ? "C" : "D";
+  const rating = total >= RATINGS.A.min ? "A" : total >= RATINGS.B.min ? "B" : "C";
   return { quality, complaints, delivery, certs, total, rating, complete: ppm !== null && onTime !== null };
 }
 
@@ -116,7 +158,8 @@ export const fmtNum = (v: string, digits = 0) => {
 // export do CSV (otvorí sa v Exceli; bodkočiarka a BOM kvôli slovenskému Excelu)
 export function suppliersToCsv(list: Supplier[]): string {
   const head = ["Dodávateľ", "Obrat (€)", "Skupina", "Skratka skupiny", "Hodnotenie", "Body",
-    ...CERTS.map(c => c.label), "Reklamácie", "Preprava načas (%)", "Počet objednávok", "PPM", "Poznámka"];
+    ...CERTS.map(c => c.label), ...SEVERITIES.map(x => `Reklamácie ${x.label.toLowerCase()}`),
+    "Preprava načas (%)", "Počet objednávok", "PPM", "Poznámka", ...DOCS.map(d => d.label)];
   const esc = (v: string | number) => {
     const t = String(v ?? "");
     return /[;"\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
@@ -125,7 +168,8 @@ export function suppliersToCsv(list: Supplier[]): string {
     const sc = scoreSupplier(s);
     return [s.name, s.turnover, s.group, s.groupShort, sc.rating, sc.total,
       ...CERTS.map(c => (s.certs.includes(c.id) ? "áno" : "nie")),
-      s.complaints, s.onTimePct, s.orders, s.ppm, s.note].map(esc).join(";");
+      ...SEVERITIES.map(x => s[x.key]), s.onTimePct, s.orders, s.ppm, s.note,
+      ...DOCS.map(d => (s.docs.includes(d.id) ? "áno" : "nie"))].map(esc).join(";");
   });
   return "﻿" + [head.map(esc).join(";"), ...rows].join("\r\n");
 }

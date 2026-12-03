@@ -8,17 +8,17 @@ import { useTheme } from "../../context/ThemeContext";
 import { useUserProfile } from "../../utils/useUserProfile";
 import CompanyGate from "../CompanyGate";
 import {
-  CERTS, CertId, RATINGS, Supplier,
-  emptySupplier, n, scoreSupplier, suppliersToCsv,
+  CERTS, CertId, DOCS, DocId, RATINGS, SEVERITIES, Supplier,
+  complaintCount, emptySupplier, n, normalizeSupplier, scoreSupplier, suppliersToCsv,
 } from "../../utils/suppliers";
 import { exportSupplierPdf, exportSuppliersPdf } from "../../utils/supplierPdf";
 
 type Rating = keyof typeof RATINGS;
-type TextKey = "name" | "turnover" | "group" | "groupShort" | "complaints" | "onTimePct" | "orders" | "ppm" | "note";
+type TextKey = "name" | "turnover" | "group" | "groupShort" | "c0" | "c1" | "c2" | "c3" | "onTimePct" | "orders" | "ppm" | "note";
 type SortKey = "name" | "turnover" | "group" | "groupShort" | "total" | "complaints" | "onTimePct" | "orders" | "ppm";
 
 // farby hodnotenia — vždy spolu s písmenom a názvom, nikdy len farba
-const RATING_COLOR: Record<Rating, string> = { A: "#16a34a", B: "#2563eb", C: "#d97706", D: "#dc2626" };
+const RATING_COLOR: Record<Rating, string> = { A: "#16a34a", B: "#d97706", C: "#dc2626" };
 
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
@@ -35,7 +35,7 @@ function SupplierTable() {
   const router = useRouter();
   const profile = useUserProfile();
   const remote: Supplier[] = useMemo(
-    () => (Array.isArray(profile.data?.suppliers) ? (profile.data!.suppliers as Supplier[]) : []),
+    () => (Array.isArray(profile.data?.suppliers) ? (profile.data!.suppliers as Partial<Supplier>[]).map(normalizeSupplier) : []),
     [profile.data],
   );
 
@@ -82,6 +82,9 @@ function SupplierTable() {
   const toggleCert = (id: string, cert: CertId) =>
     update(list.map(s => (s.id === id ? { ...s, certs: s.certs.includes(cert) ? s.certs.filter(c => c !== cert) : [...s.certs, cert], updatedAt: Date.now() } : s)), true);
 
+  const toggleDoc = (id: string, d: DocId) =>
+    update(list.map(s => (s.id === id ? { ...s, docs: s.docs.includes(d) ? s.docs.filter(x => x !== d) : [...s.docs, d], updatedAt: Date.now() } : s)), true);
+
   const addRow = () => {
     const row = { ...emptySupplier(), id: newId(), updatedAt: Date.now() };
     update([...list, row], true);
@@ -112,6 +115,7 @@ function SupplierTable() {
     const dir: 1 | -1 = sort?.key === key ? (sort.dir === 1 ? -1 : 1) : key === "name" || key === "group" || key === "groupShort" ? 1 : -1;
     const val = (x: (typeof scored)[number]): string | number =>
       key === "total" ? x.sc.total
+        : key === "complaints" ? complaintCount(x.s)
         : key === "name" || key === "group" || key === "groupShort" ? x.s[key].toLocaleLowerCase("sk")
         : n(x.s[key]) ?? -1;
     const ids = [...scored].sort((a, b) => {
@@ -133,23 +137,28 @@ function SupplierTable() {
   }, [scored, order, search, groupFilter, ratingFilter]);
 
   const counts = useMemo(() => {
-    const c: Record<Rating, number> = { A: 0, B: 0, C: 0, D: 0 };
+    const c: Record<Rating, number> = { A: 0, B: 0, C: 0 };
     scored.forEach(x => { c[x.sc.rating]++; });
     return c;
   }, [scored]);
   const named = scored.filter(x => x.s.name.trim());
   const avg = named.length ? Math.round(named.reduce((a, x) => a + x.sc.total, 0) / named.length) : 0;
 
+  // Ak sa medzitým nasadila nová verzia aplikácie, prehliadač nevie stiahnuť jej časti (chunk) — stačí obnoviť stránku.
+  const [needsReload, setNeedsReload] = useState(false);
+  function pdfError(e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    if (/chunk|dynamically imported module|Importing a module script failed/i.test(msg)) setNeedsReload(true);
+    else setError("PDF sa nepodarilo vytvoriť: " + msg);
+  }
   async function pdfOne(s: Supplier) {
     setPdfBusy(s.id);
-    try { await exportSupplierPdf(s, userName); }
-    catch (e) { setError("PDF sa nepodarilo vytvoriť: " + (e instanceof Error ? e.message : String(e))); }
+    try { await exportSupplierPdf(s, userName); } catch (e) { pdfError(e); }
     setPdfBusy(null);
   }
   async function pdfAll() {
     setPdfBusy("all");
-    try { await exportSuppliersPdf(rows.map(r => r.s).filter(s => s.name.trim()), userName); }
-    catch (e) { setError("PDF sa nepodarilo vytvoriť: " + (e instanceof Error ? e.message : String(e))); }
+    try { await exportSuppliersPdf(rows.map(r => r.s).filter(s => s.name.trim()), userName); } catch (e) { pdfError(e); }
     setPdfBusy(null);
   }
   function exportCsv() {
@@ -231,6 +240,15 @@ function SupplierTable() {
       </div>
 
       {error && <div style={{ color: "#ef4444", fontSize: 13, marginBottom: 12 }}>{error}</div>}
+      {needsReload && (
+        <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", padding: "12px 14px", borderRadius: 12, marginBottom: 12, background: appliedA + "14", border: `1px solid ${appliedA}55`, fontSize: 13.5 }}>
+          <span style={{ flex: 1, minWidth: 200 }}>Ticklydo sa medzitým aktualizovalo. Obnov stránku a PDF skús znova. Tvoje údaje sú uložené.</span>
+          <button onClick={() => window.location.reload()} disabled={status === "saving"}
+            style={{ background: grad, border: "none", borderRadius: 10, padding: "8px 14px", color: "#fff", fontWeight: 800, fontSize: 13, cursor: "pointer", fontFamily: "var(--font-geist-sans)" }}>
+            {status === "saving" ? "Ukladám…" : "Obnoviť stránku"}
+          </button>
+        </div>
+      )}
 
       {/* Súhrn */}
       {named.length > 0 && (
@@ -276,7 +294,7 @@ function SupplierTable() {
 
       {/* Tabuľka */}
       <div style={{ ...card, overflow: "auto", maxHeight: "calc(100vh - 160px)", WebkitOverflowScrolling: "touch" }}>
-        <table style={{ borderCollapse: "separate", borderSpacing: 0, width: "100%", minWidth: 1500 }}>
+        <table style={{ borderCollapse: "separate", borderSpacing: 0, width: "100%", minWidth: 2100 }}>
           <thead>
             <tr>
               {th("Meno dodávateľa", "name", { rowSpan: 2, width: 220, sticky: true })}
@@ -286,16 +304,23 @@ function SupplierTable() {
               {th("Hodnotenie", "total", { rowSpan: 2, width: 150 })}
               {th("Body", "total", { rowSpan: 2, width: 64, align: "right" })}
               {th("Certifikácia", null, { colSpan: CERTS.length, align: "center" })}
-              {th("Reklamácie", "complaints", { rowSpan: 2, width: 96, align: "right" })}
+              {th("Reklamácie", "complaints", { colSpan: SEVERITIES.length, align: "center" })}
               {th("Preprava načas (%)", "onTimePct", { rowSpan: 2, width: 110, align: "right" })}
               {th("Počet objednávok", "orders", { rowSpan: 2, width: 110, align: "right" })}
               {th("PPM hodnota", "ppm", { rowSpan: 2, width: 96, align: "right" })}
               {th("Poznámka", null, { rowSpan: 2, width: 180 })}
+              {th("Dokumentácia", null, { colSpan: DOCS.length, align: "center" })}
               {th("", null, { rowSpan: 2, width: 96 })}
             </tr>
             <tr>
               {CERTS.map(c => (
                 <th key={c.id} style={{ ...headCell, top: 31, textAlign: "center", minWidth: 78, fontSize: 10 }}>{c.label}</th>
+              ))}
+              {SEVERITIES.map(x => (
+                <th key={x.key} title={`${x.label} — váha ${String(x.weight).replace(".", ",")}`} style={{ ...headCell, top: 31, textAlign: "center", minWidth: 58, fontSize: 10 }}>{x.short}</th>
+              ))}
+              {DOCS.map(d => (
+                <th key={d.id} style={{ ...headCell, top: 31, textAlign: "center", minWidth: 84, fontSize: 10, whiteSpace: "normal", lineHeight: 1.2 }}>{d.label}</th>
               ))}
             </tr>
           </thead>
@@ -326,11 +351,25 @@ function SupplierTable() {
                     </td>
                   );
                 })}
-                {textCell(s, "complaints", { numeric: true, width: 96 })}
+                {SEVERITIES.map(x => (
+                  <React.Fragment key={x.key}>{textCell(s, x.key, { numeric: true, width: 58 })}</React.Fragment>
+                ))}
                 {textCell(s, "onTimePct", { numeric: true, width: 110 })}
                 {textCell(s, "orders", { numeric: true, width: 110 })}
                 {textCell(s, "ppm", { numeric: true, width: 96 })}
                 {textCell(s, "note", { width: 180 })}
+                {DOCS.map(d => {
+                  const on = s.docs.includes(d.id);
+                  return (
+                    <td key={d.id} style={{ ...cell, textAlign: "center" }}>
+                      <button role="checkbox" aria-checked={on} aria-label={`${d.label} – ${s.name || "dodávateľ"}`} onClick={() => toggleDoc(s.id, d.id)}
+                        style={{ width: 22, height: 22, borderRadius: 6, cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center",
+                          border: `1.5px solid ${on ? "#16a34a" : theme.muted}`, background: on ? "#16a34a" : "transparent", padding: 0 }}>
+                        {on && <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>}
+                      </button>
+                    </td>
+                  );
+                })}
                 <td style={{ ...cell, padding: "0 6px", whiteSpace: "nowrap" }}>
                   <button onClick={() => pdfOne(s)} disabled={!s.name.trim() || pdfBusy !== null} title="Stiahnuť hodnotenie dodávateľa do PDF"
                     style={{ height: 28, padding: "0 10px", borderRadius: 8, border: `1px solid ${appliedA}66`, background: "transparent", color: appliedA,
@@ -343,7 +382,7 @@ function SupplierTable() {
               </tr>
             ))}
             {rows.length === 0 && list.length > 0 && (
-              <tr><td colSpan={12 + CERTS.length} style={{ ...cell, padding: 20, textAlign: "center", color: theme.muted, fontSize: 13.5 }}>Filtru nevyhovuje žiadny dodávateľ.</td></tr>
+              <tr><td colSpan={11 + CERTS.length + SEVERITIES.length + DOCS.length} style={{ ...cell, padding: 20, textAlign: "center", color: theme.muted, fontSize: 13.5 }}>Filtru nevyhovuje žiadny dodávateľ.</td></tr>
             )}
           </tbody>
         </table>
@@ -355,9 +394,10 @@ function SupplierTable() {
       </div>
 
       <div style={{ fontSize: 11.5, color: theme.muted, lineHeight: 1.7, marginTop: 14 }}>
-        Ako sa počítajú body (spolu 100): kvalita podľa PPM do 35 b. (≤ 50 PPM plný počet), reklamácie voči počtu objednávok do 20 b.,
-        preprava načas do 25 b. (≥ 98 % plný počet), certifikácie do 20 b. (ISO 9001 = 8, ostatné po 4).
-        Hodnotenie: A ≥ 85 · B ≥ 70 · C ≥ 50 · D pod 50.
+        Ako sa počítajú body (spolu 100): kvalita podľa PPM do 35 b. (≤ 50 PPM plný počet); reklamácie do 20 b. — vážia sa podľa severity
+        (S0 = 0,5 · S1 = 1 · S2 = 2 · S3 = 4) a porovnajú s počtom objednávok; preprava načas do 25 b. (≥ 98 % plný počet);
+        certifikácie do 20 b. (ISO 9001 = 8, ostatné po 4). Dokumentácia sa eviduje, do bodov sa nezapočítava.
+        Hodnotenie: A ≥ 85 · B ≥ 70 · C pod 70.
       </div>
     </div>
   );
