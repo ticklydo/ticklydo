@@ -9,6 +9,7 @@ import AvatarContent from "../components/Avatar";
 import { accountAuth, removeAccount, logoutCurrent } from "../utils/accounts";
 import { getFirestore, doc as fsDoc, onSnapshot as fsOnSnapshot, setDoc as fsSetDoc } from "firebase/firestore";
 import { ACCOUNT_TYPES, AccountType, isAccountType } from "../utils/accountType";
+import AccountTypeIcon from "../components/AccountTypeIcon";
 import { enablePush, disablePush, pushEnabledHere, pushSupported } from "../utils/push";
 
 const firebaseConfig = {
@@ -583,7 +584,7 @@ export default function ProfilePage() {
                   border: on ? `2px solid ${appliedA}` : "2px solid transparent",
                   fontFamily: "var(--font-geist-sans)", opacity: typeBusy && !on ? 0.6 : 1,
                 }}>
-                <div style={{ fontSize: 20, lineHeight: 1, marginBottom: 6 }}><EmojiText>{at.emoji}</EmojiText></div>
+                <div style={{ display: "flex", justifyContent: "center", marginBottom: 6, color: on ? "#fff" : appliedA }}><AccountTypeIcon type={at.id} size={24} /></div>
                 <div style={{ fontSize: 13, fontWeight: 800 }}>{at.label}</div>
               </button>
             );

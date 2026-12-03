@@ -3,10 +3,10 @@
 
 export type AccountType = "personal" | "student" | "company";
 
-export const ACCOUNT_TYPES: { id: AccountType; label: string; emoji: string; desc: string }[] = [
-  { id: "personal", label: "Osobný", emoji: "🙂", desc: "Úlohy, poznámky a plány pre seba" },
-  { id: "student", label: "Študent", emoji: "🎓", desc: "Škola, zadania, skúšky a projekty" },
-  { id: "company", label: "Firma", emoji: "🏭", desc: "Tímové projekty a firemné nástroje" },
+export const ACCOUNT_TYPES: { id: AccountType; label: string; desc: string }[] = [
+  { id: "personal", label: "Osobný", desc: "Úlohy, poznámky a plány pre seba" },
+  { id: "student", label: "Študent", desc: "Škola, zadania, skúšky a projekty" },
+  { id: "company", label: "Firma", desc: "Tímové projekty a firemné nástroje" },
 ];
 
 export const isAccountType = (v: unknown): v is AccountType =>

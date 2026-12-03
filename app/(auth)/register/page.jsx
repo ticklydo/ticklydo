@@ -5,7 +5,7 @@ import { createUserWithEmailAndPassword, GoogleAuthProvider, signInWithPopup, ge
 import { useRouter } from "next/navigation";
 import AuthShell from "../../components/AuthShell";
 import { ACCOUNT_TYPES, rememberSignupAccountType } from "../../utils/accountType";
-import { EmojiText } from "../../components/Emoji";
+import AccountTypeIcon from "../../components/AccountTypeIcon";
 
 export default function RegisterPage() {
   const [email, setEmail] = useState("");
@@ -83,7 +83,7 @@ export default function RegisterPage() {
                   style={{padding:"10px 6px",borderRadius:"10px",cursor:"pointer",fontFamily:"sans-serif",textAlign:"center",
                     background:on ? "linear-gradient(135deg,rgba(219,39,119,0.14),rgba(79,70,229,0.14))" : t.inputBg,
                     border:on ? "1.5px solid #9333ea" : `1.5px solid ${t.inputBorder}`,color:t.text}}>
-                  <div style={{fontSize:"20px",lineHeight:1,marginBottom:"6px"}}><EmojiText>{at.emoji}</EmojiText></div>
+                  <div style={{display:"flex",justifyContent:"center",marginBottom:"6px",color:on ? "#9333ea" : t.muted}}><AccountTypeIcon type={at.id} size={24} /></div>
                   <div style={{fontSize:"13px",fontWeight:"700"}}>{at.label}</div>
                 </button>
               );
