@@ -9,7 +9,8 @@ import { useUserProfile } from "../../utils/useUserProfile";
 import CompanyGate from "../CompanyGate";
 import {
   MATERIALS, PROCESSES, GRIDS, TRANSPORTS, CAR_KG_PER_KM,
-  CarbonForm, computeCarbon, defaultCarbonForm, fmtCO2, num,
+  CarbonForm, Component, ProcessStep, computeCarbon, defaultCarbonForm, defaultComponent, defaultStep,
+  normalizeCarbonForm, fmtCO2,
 } from "../../utils/carbon";
 
 type SavedCalc = { id: string; name: string; savedAt: number; form: CarbonForm; perPiece: number; quantity: number };
@@ -20,8 +21,8 @@ const SERIES = {
   dark: { material: "#338ced", production: "#e76624", transport: "#00a888" },
 };
 const PARTS: { key: "material" | "production" | "transport"; label: string; hint: string }[] = [
-  { key: "material", label: "Materiál", hint: "výroba suroviny vrátane odpadu" },
-  { key: "production", label: "Výroba", hint: "elektrina na spracovanie dielu" },
+  { key: "material", label: "Materiál", hint: "výroba surovín vrátane odpadu" },
+  { key: "production", label: "Výroba", hint: "elektrina na všetky výrobné kroky" },
   { key: "transport", label: "Doprava", hint: "preprava hotového dielu" },
 ];
 
@@ -45,18 +46,29 @@ function CarbonCalculator() {
   const result = useMemo(() => computeCarbon(form), [form]);
   const colors = darkMode ? SERIES.dark : SERIES.light;
   const saved: SavedCalc[] = Array.isArray(profile.data?.carbonCalcs) ? (profile.data!.carbonCalcs as SavedCalc[]) : [];
-  const hasMass = num(form.massKg) > 0;
+  const hasMass = result.massKg > 0;
 
   const set = (patch: Partial<CarbonForm>) => { setForm(f => ({ ...f, ...patch })); setSaveMsg(""); };
 
-  const pickMaterial = (id: string) => {
+  // ── komponenty a ich postupy ──
+  const setComp = (ci: number, patch: Partial<Component>) =>
+    set({ components: form.components.map((c, j) => (j === ci ? { ...c, ...patch } : c)) });
+  const pickMaterial = (ci: number, id: string) => {
     const m = MATERIALS.find(x => x.id === id)!;
-    set({ material: id, materialFactor: id === "custom" ? "" : String(m.value) });
+    setComp(ci, { material: id, materialFactor: id === "custom" ? "" : String(m.value) });
   };
-  const pickProcess = (id: string) => {
-    const p = PROCESSES.find(x => x.id === id)!;
-    set({ process: id, energyPerKg: id === "custom" ? "" : String(p.value), wastePct: String(p.waste) });
+  const setStep = (ci: number, si: number, patch: Partial<ProcessStep>) =>
+    setComp(ci, { steps: form.components[ci].steps.map((st, j) => (j === si ? { ...st, ...patch } : st)) });
+  const pickProcess = (ci: number, si: number, id: string) => setStep(ci, si, defaultStep(id));
+  const addStep = (ci: number) => setComp(ci, { steps: [...form.components[ci].steps, defaultStep("welding")] });
+  const removeStep = (ci: number, si: number) => setComp(ci, { steps: form.components[ci].steps.filter((_, j) => j !== si) });
+  const addComponent = () => set({ components: [...form.components, defaultComponent()] });
+  const removeComponent = (ci: number) => {
+    const c = form.components[ci];
+    if ((c.name || c.massKg) && !window.confirm(`Odstrániť komponent ${c.name || ci + 1}?`)) return;
+    set({ components: form.components.filter((_, j) => j !== ci) });
   };
+  const compName = (ci: number) => form.components[ci]?.name.trim() || `Komponent ${ci + 1}`;
   const pickGrid = (id: string) => {
     const g = GRIDS.find(x => x.id === id)!;
     set({ grid: id, gridFactor: id === "custom" ? "" : String(g.value) });
@@ -130,47 +142,88 @@ function CarbonCalculator() {
         {/* ── Formulár ── */}
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           <div style={card}>
-            <div style={sectionTitle}>Diel a materiál</div>
-            <div style={{ marginBottom: 12 }}>
-              <label style={label}>Názov dielu</label>
-              <input value={form.name} onChange={e => set({ name: e.target.value })} placeholder="napr. Držiak motora D-12" style={input} />
-            </div>
-            <div style={{ marginBottom: 12 }}>
-              <label style={label}>Materiál</label>
-              <select value={form.material} onChange={e => pickMaterial(e.target.value)} style={input}>
-                {MATERIALS.map(m => <option key={m.id} value={m.id}>{m.label}</option>)}
-              </select>
-            </div>
-            <div style={row2}>
-              <div>
-                <label style={label}>Hmotnosť hotového dielu</label>
-                {numInput(form.massKg, v => set({ massKg: v }), "napr. 0,35", "kg")}
-              </div>
-              <div>
-                <label style={label}>Emisný faktor materiálu</label>
-                {numInput(form.materialFactor, v => set({ materialFactor: v }), "", "kg CO₂e/kg")}
-              </div>
-            </div>
+            <label style={label}>Názov dielu</label>
+            <input value={form.name} onChange={e => set({ name: e.target.value })} placeholder="napr. Držiak motora D-12" style={input} />
           </div>
 
+          {form.components.map((c, ci) => {
+            const cr = result.components[ci];
+            return (
+              <div key={ci} style={card}>
+                <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12 }}>
+                  <span style={{ width: 26, height: 26, borderRadius: 8, background: theme.card2, color: appliedA, fontSize: 12.5, fontWeight: 900, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>{ci + 1}</span>
+                  <input value={c.name} onChange={e => setComp(ci, { name: e.target.value })} placeholder={`Komponent ${ci + 1} (napr. teleso, skrutky, tesnenie)`}
+                    aria-label="Názov komponentu"
+                    style={{ ...input, background: "transparent", border: "none", padding: "4px 0", fontWeight: 800, fontSize: 15 }} />
+                  {form.components.length > 1 && (
+                    <button onClick={() => removeComponent(ci)} title="Odstrániť komponent" aria-label="Odstrániť komponent"
+                      style={{ width: 32, height: 32, flexShrink: 0, borderRadius: 9, border: `1px solid ${theme.border}`, background: "transparent", color: theme.muted, cursor: "pointer", fontSize: 16 }}>×</button>
+                  )}
+                </div>
+
+                <div style={{ marginBottom: 12 }}>
+                  <label style={label}>Materiál</label>
+                  <select value={c.material} onChange={e => pickMaterial(ci, e.target.value)} style={input}>
+                    {MATERIALS.map(m => <option key={m.id} value={m.id}>{m.label}</option>)}
+                  </select>
+                </div>
+                <div style={{ ...row2, marginBottom: 16 }}>
+                  <div>
+                    <label style={label}>Hmotnosť hotového komponentu</label>
+                    {numInput(c.massKg, v => setComp(ci, { massKg: v }), "napr. 0,35", "kg")}
+                  </div>
+                  <div>
+                    <label style={label}>Emisný faktor materiálu</label>
+                    {numInput(c.materialFactor, v => setComp(ci, { materialFactor: v }), "", "kg CO₂e/kg")}
+                  </div>
+                </div>
+
+                <label style={label}>Postup výroby</label>
+                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  {c.steps.map((st, si) => (
+                    <div key={si} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr) 36px", gap: 8, padding: 10, borderRadius: 12, background: theme.card2 }}>
+                      <div style={{ gridColumn: "1 / -1", display: "flex", alignItems: "center", gap: 8 }}>
+                        <span style={{ fontSize: 12, fontWeight: 800, color: theme.muted, width: 16, flexShrink: 0 }}>{si + 1}.</span>
+                        <select value={st.process} onChange={e => pickProcess(ci, si, e.target.value)} style={{ ...input, background: theme.card }} aria-label="Výrobný proces">
+                          {PROCESSES.map(p => <option key={p.id} value={p.id}>{p.label}</option>)}
+                        </select>
+                      </div>
+                      <div>
+                        <div style={{ fontSize: 11, color: theme.muted, marginBottom: 4 }}>Elektrina</div>
+                        {numInput(st.energyPerKg, v => setStep(ci, si, { energyPerKg: v }), "", "kWh/kg")}
+                      </div>
+                      <div>
+                        <div style={{ fontSize: 11, color: theme.muted, marginBottom: 4 }} title="Koľko percent materiálu, ktorý do kroku vojde, skončí ako odpad (triesky, vtoky, výseky)">Odpad</div>
+                        {numInput(st.wastePct, v => setStep(ci, si, { wastePct: v }), "", "%")}
+                      </div>
+                      <button onClick={() => removeStep(ci, si)} title="Odstrániť krok" aria-label="Odstrániť krok"
+                        style={{ alignSelf: "end", height: 40, borderRadius: 10, border: `1px solid ${theme.border}`, background: "transparent", color: theme.muted, cursor: "pointer", fontSize: 16 }}>×</button>
+                    </div>
+                  ))}
+                  {c.steps.length === 0 && <div style={{ fontSize: 12.5, color: theme.muted }}>Bez spracovania (napr. nakúpený normalizovaný diel).</div>}
+                </div>
+                <button onClick={() => addStep(ci)}
+                  style={{ marginTop: 10, background: "transparent", border: `1px dashed ${theme.border}`, borderRadius: 10, padding: "8px 14px", color: theme.text, fontSize: 13, fontWeight: 700, cursor: "pointer", fontFamily: "var(--font-geist-sans)" }}>
+                  + Pridať proces
+                </button>
+
+                {cr && cr.massKg > 0 && (
+                  <div style={{ marginTop: 14, paddingTop: 12, borderTop: `1px solid ${theme.border}`, display: "flex", justifyContent: "space-between", gap: 10, fontSize: 12.5, color: theme.muted, flexWrap: "wrap" }}>
+                    <span>Nakúpený materiál: <b style={{ color: theme.text }}>{cr.inputMassKg.toLocaleString("sk-SK", { maximumFractionDigits: 3 })} kg</b></span>
+                    <span>Spolu: <b style={{ color: theme.text }}>{fmtCO2(cr.total)}</b></span>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+
+          <button onClick={addComponent} style={{
+            background: "transparent", border: `1.5px dashed ${appliedA}88`, borderRadius: 18, padding: 16, color: appliedA,
+            fontSize: 14, fontWeight: 800, cursor: "pointer", fontFamily: "var(--font-geist-sans)",
+          }}>+ Pridať komponent</button>
+
           <div style={card}>
-            <div style={sectionTitle}>Výroba</div>
-            <div style={{ marginBottom: 12 }}>
-              <label style={label}>Výrobný proces</label>
-              <select value={form.process} onChange={e => pickProcess(e.target.value)} style={input}>
-                {PROCESSES.map(p => <option key={p.id} value={p.id}>{p.label}</option>)}
-              </select>
-            </div>
-            <div style={{ ...row2, marginBottom: 12 }}>
-              <div>
-                <label style={label}>Spotreba elektriny</label>
-                {numInput(form.energyPerKg, v => set({ energyPerKg: v }), "", "kWh/kg")}
-              </div>
-              <div>
-                <label style={label} title="Koľko percent nakúpeného materiálu skončí ako odpad (triesky, vtoky, výseky)">Odpad materiálu</label>
-                {numInput(form.wastePct, v => set({ wastePct: v }), "", "%")}
-              </div>
-            </div>
+            <div style={sectionTitle}>Elektrina vo výrobe</div>
             <div style={row2}>
               <div>
                 <label style={label}>Elektrina z</label>
@@ -217,7 +270,7 @@ function CarbonCalculator() {
           <div style={card}>
             <div style={sectionTitle}>Výsledok</div>
             {!hasMass ? (
-              <div style={{ fontSize: 13.5, color: theme.muted, lineHeight: 1.6 }}>Zadaj hmotnosť dielu a výsledok sa hneď prepočíta.</div>
+              <div style={{ fontSize: 13.5, color: theme.muted, lineHeight: 1.6 }}>Zadaj hmotnosť komponentu a výsledok sa hneď prepočíta.</div>
             ) : (
               <>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 24, marginBottom: 18 }}>
@@ -281,8 +334,25 @@ function CarbonCalculator() {
                   ))}
                 </div>
 
+                {form.components.length > 1 && (
+                  <div style={{ marginTop: 16 }}>
+                    <div style={{ fontSize: 12, fontWeight: 800, color: theme.muted, marginBottom: 6 }}>Podľa komponentov</div>
+                    {result.components.map((cr, ci) => (
+                      <div key={ci} style={{ display: "flex", alignItems: "center", gap: 10, padding: "6px 8px", fontSize: 13.5 }}>
+                        <span style={{ width: 20, height: 20, borderRadius: 6, background: theme.card2, color: appliedA, fontSize: 11, fontWeight: 900, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>{ci + 1}</span>
+                        <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{compName(ci)}</span>
+                        <span style={{ fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>{fmtCO2(cr.total)}</span>
+                        <span style={{ width: 40, textAlign: "right", fontSize: 12.5, color: theme.muted, fontVariantNumeric: "tabular-nums" }}>
+                          {result.perPiece > 0 ? Math.round((cr.total / result.perPiece) * 100) : 0} %
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
                 <div style={{ marginTop: 14, padding: "10px 12px", borderRadius: 10, background: theme.card2, fontSize: 12.5, color: theme.muted, lineHeight: 1.6 }}>
-                  Nakúpený materiál na 1 kus: <b style={{ color: theme.text }}>{result.inputMassKg.toLocaleString("sk-SK", { maximumFractionDigits: 3 })} kg</b>.
+                  Hmotnosť dielu: <b style={{ color: theme.text }}>{result.massKg.toLocaleString("sk-SK", { maximumFractionDigits: 3 })} kg</b>.
+                  {" "}Nakúpený materiál na 1 kus: <b style={{ color: theme.text }}>{result.inputMassKg.toLocaleString("sk-SK", { maximumFractionDigits: 3 })} kg</b>.
                   {" "}Celá séria zodpovedá približne <b style={{ color: theme.text }}>{Math.round(result.batch / CAR_KG_PER_KM).toLocaleString("sk-SK")} km</b> jazdy bežným autom.
                 </div>
 
@@ -302,12 +372,12 @@ function CarbonCalculator() {
               <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                 {saved.map(s => (
                   <div key={s.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 10px", borderRadius: 10, background: theme.card2 }}>
-                    <button onClick={() => { setForm(s.form); setSaveMsg(""); window.scrollTo({ top: 0, behavior: "smooth" }); }}
+                    <button onClick={() => { setForm(normalizeCarbonForm(s.form)); setSaveMsg(""); window.scrollTo({ top: 0, behavior: "smooth" }); }}
                       title="Otvoriť výpočet"
                       style={{ flex: 1, minWidth: 0, textAlign: "left", background: "none", border: "none", color: theme.text, cursor: "pointer", padding: 0, fontFamily: "var(--font-geist-sans)" }}>
                       <div style={{ fontSize: 13.5, fontWeight: 700, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.name}</div>
                       <div style={{ fontSize: 12, color: theme.muted }}>
-                        {fmtCO2(s.perPiece)} / ks{s.quantity > 1 ? ` · ${s.quantity.toLocaleString("sk-SK")} ks` : ""} · {new Date(s.savedAt).toLocaleDateString("sk-SK")}
+                        {fmtCO2(s.perPiece)} / ks{Array.isArray(s.form?.components) && s.form.components.length > 1 ? ` · ${s.form.components.length} ${s.form.components.length < 5 ? "komponenty" : "komponentov"}` : ""}{s.quantity > 1 ? ` · ${s.quantity.toLocaleString("sk-SK")} ks` : ""} · {new Date(s.savedAt).toLocaleDateString("sk-SK")}
                       </div>
                     </button>
                     <button onClick={() => remove(s.id)} title="Zmazať" aria-label="Zmazať výpočet"
