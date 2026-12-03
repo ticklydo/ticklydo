@@ -8,9 +8,10 @@ import { useCompanyData } from "../../utils/useCompanyData";
 import CompanyGate from "../CompanyGate";
 import {
   CERTS, CertId, DOCS, DocId, RATINGS, SEVERITIES, Supplier,
-  complaintCount, emptySupplier, n, normalizeSupplier, scoreSupplier, suppliersToCsv,
+  complaintCount, emptySupplier, n, normalizeSupplier, scoreSupplier,
 } from "../../utils/suppliers";
 import { exportSupplierPdf, exportSuppliersPdf } from "../../utils/supplierPdf";
+import { exportSuppliersExcel } from "../../utils/supplierExcel";
 
 type Rating = keyof typeof RATINGS;
 type TextKey = "name" | "turnover" | "group" | "groupShort" | "c0" | "c1" | "c2" | "c3" | "onTimePct" | "orders" | "ppm" | "note";
@@ -163,13 +164,10 @@ function SupplierTable() {
     try { await exportSuppliersPdf(rows.map(r => r.s).filter(s => s.name.trim()), userName); } catch (e) { pdfError(e); }
     setPdfBusy(null);
   }
-  function exportCsv() {
-    const blob = new Blob([suppliersToCsv(rows.map(r => r.s))], { type: "text/csv;charset=utf-8" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `hodnotenie-dodavatelov-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(a.href);
+  // Excel (.xlsx) — dodávatelia podľa aktuálneho filtra a poradia, bez prázdnych riadkov
+  function exportExcel() {
+    try { exportSuppliersExcel(rows.map(r => r.s).filter(s => s.name.trim()), userName); }
+    catch (e) { setError("Export do Excelu zlyhal: " + (e instanceof Error ? e.message : String(e))); }
   }
 
   // ── štýly ──
@@ -238,7 +236,7 @@ function SupplierTable() {
           </span>
           {named.length > 0 && (
             <>
-              <button onClick={exportCsv} style={btnGhost}>Export do Excelu</button>
+              <button onClick={exportExcel} style={btnGhost}>Export do Excelu</button>
               <button onClick={pdfAll} disabled={pdfBusy !== null} style={{ ...btnGhost, opacity: pdfBusy === "all" ? 0.6 : 1 }}
                 title="Jeden PDF súbor, každý dodávateľ na vlastnej strane (podľa aktuálneho filtra)">
                 {pdfBusy === "all" ? "Vytváram PDF…" : "PDF všetkých"}

@@ -154,22 +154,3 @@ export const fmtNum = (v: string, digits = 0) => {
   const x = n(v);
   return x === null ? "—" : x.toLocaleString("sk-SK", { maximumFractionDigits: digits });
 };
-
-// export do CSV (otvorí sa v Exceli; bodkočiarka a BOM kvôli slovenskému Excelu)
-export function suppliersToCsv(list: Supplier[]): string {
-  const head = ["Dodávateľ", "Obrat (€)", "Skupina", "Skratka skupiny", "Hodnotenie", "Body",
-    ...CERTS.map(c => c.label), ...SEVERITIES.map(x => `Reklamácie ${x.label.toLowerCase()}`),
-    "Preprava načas (%)", "Počet objednávok", "PPM", "Poznámka", ...DOCS.map(d => d.label)];
-  const esc = (v: string | number) => {
-    const t = String(v ?? "");
-    return /[;"\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
-  };
-  const rows = list.map(s => {
-    const sc = scoreSupplier(s);
-    return [s.name, s.turnover, s.group, s.groupShort, sc.rating, sc.total,
-      ...CERTS.map(c => (s.certs.includes(c.id) ? "áno" : "nie")),
-      ...SEVERITIES.map(x => s[x.key]), s.onTimePct, s.orders, s.ppm, s.note,
-      ...DOCS.map(d => (s.docs.includes(d.id) ? "áno" : "nie"))].map(esc).join(";");
-  });
-  return "﻿" + [head.map(esc).join(";"), ...rows].join("\r\n");
-}
