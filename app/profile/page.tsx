@@ -7,7 +7,8 @@ import { useTheme } from "../context/ThemeContext";
 import { Emoji, EmojiText, AVATAR_EMOJIS } from "../components/Emoji";
 import AvatarContent from "../components/Avatar";
 import { accountAuth, removeAccount, logoutCurrent } from "../utils/accounts";
-import { getFirestore, doc as fsDoc, onSnapshot as fsOnSnapshot } from "firebase/firestore";
+import { getFirestore, doc as fsDoc, onSnapshot as fsOnSnapshot, setDoc as fsSetDoc } from "firebase/firestore";
+import { ACCOUNT_TYPES, AccountType, isAccountType } from "../utils/accountType";
 import { enablePush, disablePush, pushEnabledHere, pushSupported } from "../utils/push";
 
 const firebaseConfig = {
@@ -87,6 +88,9 @@ export default function ProfilePage() {
   const [pushBusy, setPushBusy] = useState(false);
   const [pushMsg, setPushMsg] = useState("");
   const [uidNow, setUidNow] = useState<string | null>(null);
+  const [accountType, setAccountType] = useState<AccountType | null>(null);
+  const [typeBusy, setTypeBusy] = useState(false);
+  const [typeMsg, setTypeMsg] = useState("");
 
   useEffect(() => {
     pushSupported().then(setPushOk);
@@ -114,6 +118,7 @@ export default function ProfilePage() {
         const d = snap.data();
         setGcalOn(d?.gcalConnected === true);
         setGcalLast(d?.gcalLastSync ?? null);
+        setAccountType(isAccountType(d?.accountType) ? d.accountType : null);
       }, () => {});
     });
     return () => { unsub(); if (unsubDoc) unsubDoc(); };
@@ -275,6 +280,20 @@ export default function ProfilePage() {
     setColorB(PRESETS[i].b);
     setAppliedA(PRESETS[i].a);
     setAppliedB(PRESETS[i].b);
+  }
+
+  async function changeAccountType(t: AccountType) {
+    const u = getAuth(app).currentUser;
+    if (!u || t === accountType) return;
+    setTypeBusy(true);
+    setTypeMsg("");
+    try {
+      await fsSetDoc(fsDoc(getFirestore(app), "users", u.uid), { accountType: t }, { merge: true });
+      setTypeMsg("Uložené.");
+    } catch (e) {
+      setTypeMsg("Uloženie zlyhalo: " + (e instanceof Error ? e.message : String(e)));
+    }
+    setTypeBusy(false);
   }
 
   function handleToggle(i: number) {
@@ -545,6 +564,35 @@ export default function ProfilePage() {
             </div>
           </div>
         ))}
+      </div>
+
+      {/* Typ účtu */}
+      <div style={{
+        background: theme.card, border: `1px solid ${theme.border}`,
+        borderRadius: 18, padding: 20, maxWidth: 480, transition: "background .3s",
+      }}>
+        <div style={{ fontSize: 13, fontWeight: 800, textTransform: "uppercase", letterSpacing: 1, color: theme.muted, marginBottom: 12 }}>Typ účtu</div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 8 }}>
+          {ACCOUNT_TYPES.map(at => {
+            const on = accountType === at.id;
+            return (
+              <button key={at.id} type="button" onClick={() => changeAccountType(at.id)} disabled={typeBusy} title={at.desc}
+                style={{
+                  padding: "12px 6px", borderRadius: 12, cursor: typeBusy ? "default" : "pointer", textAlign: "center",
+                  background: on ? grad : theme.card2, color: on ? "#fff" : theme.text,
+                  border: on ? `2px solid ${appliedA}` : "2px solid transparent",
+                  fontFamily: "var(--font-geist-sans)", opacity: typeBusy && !on ? 0.6 : 1,
+                }}>
+                <div style={{ fontSize: 20, lineHeight: 1, marginBottom: 6 }}><EmojiText>{at.emoji}</EmojiText></div>
+                <div style={{ fontSize: 13, fontWeight: 800 }}>{at.label}</div>
+              </button>
+            );
+          })}
+        </div>
+        <div style={{ fontSize: 12.5, color: theme.muted, lineHeight: 1.6, marginTop: 10 }}>
+          {accountType ? ACCOUNT_TYPES.find(x => x.id === accountType)?.desc + "." : "Zatiaľ nemáš zvolený typ účtu. Vyber, na čo Ticklydo používaš."}
+        </div>
+        {typeMsg && <div style={{ fontSize: 12.5, marginTop: 6, color: typeMsg === "Uložené." ? "#22c55e" : "#ef4444" }}>{typeMsg}</div>}
       </div>
 
       {/* Google Kalendár */}

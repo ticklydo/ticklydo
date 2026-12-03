@@ -5,8 +5,9 @@ import { onAuthStateChanged } from "firebase/auth";
 import { collection, doc, getDoc, onSnapshot, query, updateDoc, where } from "firebase/firestore";
 import { auth, db } from "../firebase";
 import { useTheme } from "../context/ThemeContext";
+import { accountTypeLabel } from "../utils/accountType";
 
-type PendingUser = { uid: string; email: string; createdAt?: number; approvedAt?: number; isAdmin?: boolean };
+type PendingUser = { uid: string; email: string; createdAt?: number; approvedAt?: number; isAdmin?: boolean; accountType?: string };
 type ActivityUser = { uid: string; email: string; createdAt?: number; lastActiveAt?: number; days30: number; approved: boolean; rejected: boolean };
 
 function relTime(ts?: number): string {
@@ -49,7 +50,7 @@ export default function AdminPage() {
 
         const toList = (snap: any): PendingUser[] =>
           snap.docs
-            .map((d: any) => ({ uid: d.id, email: d.data().email || "(bez e-mailu)", createdAt: d.data().createdAt, approvedAt: d.data().approvedAt, isAdmin: d.data().isAdmin === true }))
+            .map((d: any) => ({ uid: d.id, email: d.data().email || "(bez e-mailu)", createdAt: d.data().createdAt, approvedAt: d.data().approvedAt, isAdmin: d.data().isAdmin === true, accountType: d.data().accountType }))
             .sort((a: PendingUser, b: PendingUser) => (b.createdAt || 0) - (a.createdAt || 0));
 
         unsubs.push(onSnapshot(
@@ -159,7 +160,7 @@ export default function AdminPage() {
     <div key={u.uid} style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", padding: "14px 16px", background: theme.card, border: `1px solid ${theme.border}`, borderRadius: 12 }}>
       <div style={{ flex: 1, minWidth: 200 }}>
         <div style={{ fontSize: 14, fontWeight: 700, color: theme.text, wordBreak: "break-all" }}>{u.email}</div>
-        <div style={{ fontSize: 12, color: theme.muted, marginTop: 2 }}>Registrácia: {fmt(u.createdAt)}</div>
+        <div style={{ fontSize: 12, color: theme.muted, marginTop: 2 }}>Registrácia: {fmt(u.createdAt)} · Typ účtu: {accountTypeLabel(u.accountType)}</div>
       </div>
       <div style={{ display: "flex", gap: 8 }}>{actions}</div>
     </div>
@@ -207,7 +208,7 @@ export default function AdminPage() {
             <div style={{ flex: 1, minWidth: 200 }}>
               <div style={{ fontSize: 14, fontWeight: 700, color: theme.text, wordBreak: "break-all" }}>{u.email}</div>
               <div style={{ fontSize: 12, color: theme.muted, marginTop: 2 }}>
-                Registrácia: {fmt(u.createdAt)} · Schválené: {fmt(u.approvedAt)}
+                Registrácia: {fmt(u.createdAt)} · Schválené: {fmt(u.approvedAt)} · Typ účtu: {accountTypeLabel(u.accountType)}
               </div>
             </div>
             {btn("Odobrať prístup", () => revoke(u.uid), false, u.uid)}

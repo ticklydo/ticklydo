@@ -4,11 +4,14 @@ import { auth } from "../../firebase.js";
 import { createUserWithEmailAndPassword, GoogleAuthProvider, signInWithPopup, getRedirectResult } from "firebase/auth";
 import { useRouter } from "next/navigation";
 import AuthShell from "../../components/AuthShell";
+import { ACCOUNT_TYPES, rememberSignupAccountType } from "../../utils/accountType";
+import { EmojiText } from "../../components/Emoji";
 
 export default function RegisterPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [password2, setPassword2] = useState("");
+  const [accountType, setAccountType] = useState("");
   const [agreed, setAgreed] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -22,12 +25,14 @@ export default function RegisterPage() {
 
   const handleSubmit = async () => {
     setError("");
+    if (!accountType) return setError("Vyber si typ účtu.");
     if (!agreed) return setError("Musíš súhlasiť s podmienkami.");
     if (password.length < 8) return setError("Heslo musí mať aspoň 8 znakov.");
     if (!/[A-Z]/.test(password)) return setError("Heslo musí obsahovať aspoň jedno veľké písmeno.");
     if (!/[!@#$%^&*(),.?":{}|<>]/.test(password)) return setError("Heslo musí obsahovať aspoň jeden špeciálny znak.");
     if (password !== password2) return setError("Heslá sa nezhodujú.");
     setLoading(true);
+    rememberSignupAccountType(accountType);
     try {
       await createUserWithEmailAndPassword(auth, email, password);
       router.push("/");
@@ -41,7 +46,9 @@ export default function RegisterPage() {
 
   const handleGoogle = async () => {
     setError("");
+    if (!accountType) return setError("Vyber si typ účtu.");
     if (!agreed) return setError("Musíš súhlasiť s podmienkami.");
+    rememberSignupAccountType(accountType);
     try {
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({ prompt: "select_account" });
@@ -64,6 +71,30 @@ export default function RegisterPage() {
         <img src="/LOGO.png" alt="TicklyDo" style={{height:"100px",marginBottom:"8px"}} />
         <p style={{color:t.muted,marginBottom:"24px",fontFamily:"sans-serif"}}>Vytvor si účet</p>
         <p style={{color:t.muted,fontSize:"12.5px",lineHeight:1.6,marginTop:"-14px",marginBottom:"20px",fontFamily:"sans-serif"}}>Nové účty schvaľujeme ručne. Po registrácii budeš chvíľu čakať na potvrdenie.</p>
+
+        <div style={{marginBottom:"18px"}}>
+          <label style={labelStyle}>Typ účtu</label>
+          <div role="radiogroup" aria-label="Typ účtu" style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:"8px"}}>
+            {ACCOUNT_TYPES.map(at => {
+              const on = accountType === at.id;
+              return (
+                <button key={at.id} type="button" role="radio" aria-checked={on} title={at.desc}
+                  onClick={() => { setAccountType(at.id); setError(""); }}
+                  style={{padding:"10px 6px",borderRadius:"10px",cursor:"pointer",fontFamily:"sans-serif",textAlign:"center",
+                    background:on ? "linear-gradient(135deg,rgba(219,39,119,0.14),rgba(79,70,229,0.14))" : t.inputBg,
+                    border:on ? "1.5px solid #9333ea" : `1.5px solid ${t.inputBorder}`,color:t.text}}>
+                  <div style={{fontSize:"20px",lineHeight:1,marginBottom:"6px"}}><EmojiText>{at.emoji}</EmojiText></div>
+                  <div style={{fontSize:"13px",fontWeight:"700"}}>{at.label}</div>
+                </button>
+              );
+            })}
+          </div>
+          {accountType && (
+            <p style={{color:t.muted,fontSize:"12px",margin:"8px 0 0",fontFamily:"sans-serif"}}>
+              {ACCOUNT_TYPES.find(x => x.id === accountType)?.desc}. Zmeniť sa dá neskôr v profile.
+            </p>
+          )}
+        </div>
 
         <div style={{marginBottom:"16px"}}>
           <label style={labelStyle}>Email</label>
